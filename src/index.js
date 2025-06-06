@@ -8,7 +8,7 @@
  * Learn more at https://developers.cloudflare.com/workers/
  */
 
-import * as cheerio from 'cheerio';
+import * as htmlparser2 from "htmlparser2";
 
 export default {
 	async fetch(request, env, ctx) {
@@ -21,7 +21,7 @@ export default {
 			headers: { 'Content-Type': 'application/json' },
 		});
 
-		const resJson = await fetch(`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${page}&prop=text&redirects=1&formatversion=2`, { method: 'GET' })
+		const resJson = await fetch(`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text&redirects=1&formatversion=2`, { method: 'GET' })
 			.then(response => response.json())
 			.catch(error => {
 				console.error('Error fetching data:', error);
@@ -33,22 +33,24 @@ export default {
 				headers: { 'Content-Type': 'application/json' },
 			});
 		}
-		const htmlContent = resJson.parse.text;
-		const $ = cheerio.load(htmlContent);
-
-		// extract anchor tag links, using a Set to remove duplicates
 		const linksSet = new Set();
-
-		$("a").each((index, element) => {
-			const href = $(element).attr("href");
-			if (href && href.startsWith("/wiki/") && !href.includes(":") && !href.includes("#")) {
-				linksSet.add(href.replace("/wiki/", ""));
+		const htmlContent = resJson.parse.text;
+		const parser = new htmlparser2.Parser({
+			onopentag(name, attribs) {
+				if (name === 'a' && attribs.href) {
+					const href = attribs.href;
+					if (href.startsWith('/wiki/') && !href.includes(':') && !href.includes('#')) {
+						const link = href.replace('/wiki/', '');
+						linksSet.add(link);
+					}
+				}
 			}
 		});
 
-		const links = Array.from(linksSet);
+		parser.write(htmlContent);
+		parser.end();
 
-		return new Response(JSON.stringify({ count: links.length, outlinks: links }), {
+		return new Response(JSON.stringify({ count: linksSet.size, outlinks: Array.from(linksSet) }), {
 			status: 200,
 			headers: { 'Content-Type': 'application/json' },
 		});
