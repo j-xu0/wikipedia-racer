@@ -20,7 +20,6 @@ export default {
 			status: 400,
 			headers: { 'Content-Type': 'application/json' },
 		});
-
 		const resJson = await fetch(`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text&redirects=1&formatversion=2`, { method: 'GET' })
 			.then(response => response.json())
 			.catch(error => {
@@ -33,6 +32,7 @@ export default {
 				headers: { 'Content-Type': 'application/json' },
 			});
 		}
+
 		const linksSet = new Set();
 		const htmlContent = resJson.parse.text;
 		const parser = new htmlparser2.Parser({
@@ -49,8 +49,8 @@ export default {
 
 		parser.write(htmlContent);
 		parser.end();
-
-		return new Response(JSON.stringify({ count: linksSet.size, outlinks: Array.from(linksSet) }), {
+		
+		return new Response(JSON.stringify({ count: linksSet.size, title: resJson.parse.title, outlinks: Array.from(linksSet) }), {
 			status: 200,
 			headers: { 'Content-Type': 'application/json' },
 		});
