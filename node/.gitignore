@@ -10,6 +10,8 @@ yarn-debug.log*
 yarn-error.log*
 *.sqlite
 *.db
+*.db-wal
+*.db-shm
 coverage/
 # Bun
 bun.lock

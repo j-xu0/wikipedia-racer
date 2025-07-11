@@ -177,3 +177,5 @@ dist
 # db files
 *.sqlite
 *.db
+*.db-wal
+*.db-shm
