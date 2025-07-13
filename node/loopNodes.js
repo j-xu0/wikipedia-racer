@@ -4,6 +4,9 @@ const got = require("got");
 
 const db = new Database("entries_test.db");
 // const db = new Database("entries.db");
+db.pragma("journal_mode = WAL;");
+db.pragma("synchronous = NORMAL;");
+db.pragma("auto_vacuum = 1;");
 
 // Create the table if it doesn't exist
 db.exec(`CREATE TABLE IF NOT EXISTS entries (

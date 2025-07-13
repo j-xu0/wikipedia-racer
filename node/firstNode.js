@@ -17,7 +17,7 @@ CREATE INDEX IF NOT EXISTS idx_entries_outlinks ON entries (outlinks);
 CREATE INDEX IF NOT EXISTS idx_entries_outlinks_url ON entries (outlinks, url);
 `);
 
-db.exec(`PRAGMA journal_mode = WAL;`);
+db.pragma(`journal_mode = WAL;`);
 
 // const url = `http://127.0.0.1:8787/`;
 const url = `http://localhost:3001/`;
@@ -50,5 +50,11 @@ function writeToDb(entry, outlinks, title) {
     );
     stmt.run(outlink);
   });
+  db.exec("VACUUM"); // Clean up the database
+  db.pragma("optimize"); // Optimize the database
+  // auto vacuum is not enabled, so we need to do it manually
+  db.pragma("auto_vacuum = 1");
+  db.pragma("synchronous = NORMAL"); // Set synchronous mode to NORMAL for better performance
+
   console.log(`Inserted entry: ${entry} with outlinks: ${outlinks.length}`);
 }
