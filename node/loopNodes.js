@@ -22,10 +22,10 @@ CREATE INDEX IF NOT EXISTS idx_entries_outlinks_url ON entries (outlinks, url);
 // const url = `https://wiki-map-api.jasonx.workers.dev/`;
 // const url = `http://127.0.0.1:8787/`;
 
-const url = `http://localhost:3000/`;
+const url = `http://localhost:3001/`;
 
-const CONCURRENCY_LEVEL = 10; // Number of concurrent fetches
-
+const CONCURRENCY_LEVEL = 100; // Number of concurrent fetches per chunk
+const DB_BATCH_SIZE = 1000; // Total entries to fetch before writing to DB
 
 const runOnce = true; // Set to true to run the loop once, false to run indefinitely
 
@@ -67,23 +67,11 @@ process.on("SIGINT", () => {
 (async () => {
   while (true) {
     console.log("Fetching entries to process...");
-    // if (i++ % 20 === 0) {
-    //   console.log(
-    //     "total links:   ",
-    //     db.prepare("SELECT COUNT(*) as count FROM entries").get().count
-    //   );
-    //   console.log(
-    //     "outlinks left: ",
-    //     db
-    //       .prepare("SELECT COUNT(*) as count FROM entries WHERE outlinks IS NULL")
-    //       .get().count
-    //   );
-    // }
-
+    
     const batchStart = performance.now();
     const efStart = performance.now();
     const rowsToProcess = db
-      .prepare(`SELECT url FROM entries WHERE outlinks IS NULL LIMIT ${CONCURRENCY_LEVEL}`)
+      .prepare(`SELECT url FROM entries WHERE outlinks IS NULL LIMIT ${DB_BATCH_SIZE}`)
       .all();
     const efEnd = performance.now();
     console.log(
@@ -100,25 +88,47 @@ process.on("SIGINT", () => {
     const entriesToFetch = rowsToProcess.map(
       (row) => row.url
     );
-    const promises = entriesToFetch.map((entryString) =>
-      processEntry(entryString)
-    );
 
-    // console.log(`Fetching batch of ${entriesToFetch.length} entries...`);
-    const results = await Promise.all(promises);
+    // Split into chunks to avoid overwhelming the HTTP server
+    const fetchChunks = [];
+    for (let i = 0; i < entriesToFetch.length; i += CONCURRENCY_LEVEL) {
+      fetchChunks.push(entriesToFetch.slice(i, i + CONCURRENCY_LEVEL));
+    }
 
-    // Replace the for loop with a batch write:
-    const validResults = results.filter(
+    console.log(`Processing ${fetchChunks.length} chunks of ${CONCURRENCY_LEVEL} entries each...`);
+    
+    let allResults = [];
+    for (let chunkIndex = 0; chunkIndex < fetchChunks.length; chunkIndex++) {
+      const chunk = fetchChunks[chunkIndex];
+      console.log(`Processing chunk ${chunkIndex + 1}/${fetchChunks.length} (${chunk.length} entries)...`);
+      
+      const promises = chunk.map((entryString) =>
+        processEntry(entryString)
+      );
+
+      const chunkResults = await Promise.all(promises);
+      allResults = allResults.concat(chunkResults);
+      
+      // Small delay between chunks to be nice to the server
+      if (chunkIndex < fetchChunks.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
+
+    // Filter and write all results in one large batch
+    const validResults = allResults.filter(
       (result) =>
         !!result &&
         result.data &&
         result.data.outlinks &&
         Array.isArray(result.data.outlinks)
     );
+    
     if (validResults.length > 0) {
-      // Map to only the required properties for batchWriteToDb
+      console.log(`Writing ${validResults.length} valid results to database...`);
       batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
     }
+    
     const batchEnd = performance.now();
     console.log(
       `Batch with size ${rowsToProcess.length} processed in ${Math.round(
