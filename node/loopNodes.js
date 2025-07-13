@@ -1,4 +1,5 @@
 const Database = require("better-sqlite3");
+const fetch = require("node-fetch");
 
 
 const db = new Database("entries_test.db");
