@@ -1,5 +1,5 @@
 const Database = require("better-sqlite3");
-const fetch = require("node-fetch");
+const got = require("got");
 
 
 const db = new Database("entries_test.db");
@@ -30,22 +30,25 @@ const runOnce = true; // Set to true to run the loop once, false to run indefini
 async function processEntry(entryValue) {
   try {
     const fStart = performance.now();
-    const response = await fetch(`${url}?page=${entryValue}`);
-    const fEnd = performance.now();
-    if (!response.ok) {
-      if (response.status === 404) {
-        console.warn(`Entry ${entryValue} not found (404).`);
-        return { entry: entryValue, data: { outlinks: [], title: "&0" }, fStart, fEnd };
+    const response = await got(`${url}?page=${entryValue}`, { 
+      responseType: 'json',
+      timeout: {
+        request: 30000
+      },
+      retry: {
+        limit: 2,
+        methods: ['GET']
       }
-      console.error(
-        `Error fetching ${entryValue}: HTTP status ${response.status}`
-      );
-      return null;
-    }
-    const data = await response.json();
+    });
+    const fEnd = performance.now();
+    const data = response.body;
     return { entry: entryValue, data, fStart, fEnd };
   } catch (error) {
-    console.error(`Error in processEntry for ${entryValue}:`, error);
+    if (error.response && error.response.statusCode === 404) {
+      console.warn(`Entry ${entryValue} not found (404).`);
+      return { entry: entryValue, data: { outlinks: [], title: "&0" }, fStart: performance.now(), fEnd: performance.now() };
+    }
+    console.error(`Error in processEntry for ${entryValue}:`, error.message);
     return null;
   }
 }

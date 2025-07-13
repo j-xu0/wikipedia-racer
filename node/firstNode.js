@@ -1,5 +1,5 @@
 const Database = require("better-sqlite3");
-const fetch = require("node-fetch");
+const got = require("got");
 
 const db = new Database("entries_test.db");
 // const db = new Database(
@@ -25,12 +25,8 @@ const url = `http://localhost:3001/`;
 const startEntry = "Nul";
 
 (async () => {
-  const response = await fetch(`${url}?page=${startEntry}`);
-  if (!response.ok) {
-    console.error(`Error fetching ${startEntry}: HTTP status ${response.status}`);
-    //   return null;
-  }
-  const currEntry = await response.json();
+  const response = await got(`${url}?page=${startEntry}`, { responseType: 'json' });
+  const currEntry = response.body;
   // console.timeEnd(`fetching ${entry}`);
   // console.time(`processing ${entry}`);
   if (currEntry.outlinks && Array.isArray(currEntry.outlinks)) {
