@@ -1,6 +1,12 @@
 const Database = require("better-sqlite3");
 const got = require("got");
+require('dotenv').config();
 
+// check for DISCORD_WEBHOOK_URL in .env file
+if (!process.env.DISCORD_WEBHOOK_URL) {
+  console.error("DISCORD_WEBHOOK_URL not set in .env file.");
+  process.exit(1);
+}
 
 const db = new Database("entries_test.db");
 // const db = new Database("entries.db");
@@ -123,7 +129,9 @@ process.on("SIGINT", () => {
         result.data.outlinks &&
         Array.isArray(result.data.outlinks)
     );
-    
+
+    const dbWriteStart = performance.now();
+
     if (validResults.length > 0) {
       console.log(`Writing ${validResults.length} valid results to database...`);
       batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
@@ -136,9 +144,98 @@ process.on("SIGINT", () => {
       )}ms`
     );
 
+    await got.post(`${process.env.DISCORD_WEBHOOK_URL}`, {
+      json: {
+        "content": null,
+        "embeds": [
+          {
+            "title": "Batch finished",
+            "description": null,
+            "color": 65280,
+            "fields": [
+              {
+                "name": "starting node",
+                "value": `${rowsToProcess[0].url}`,
+                "inline": true
+              },
+              {
+                "name": "** **",
+                "value": "** **",
+                "inline": true
+              },
+              {
+                "name": "ending node",
+                "value": `${rowsToProcess[rowsToProcess.length - 1].url}`,
+                "inline": true
+              },
+              {
+                "name": "db fetch time",
+                "value": `${Math.round(efEnd - efStart)}ms`,
+                "inline": true
+              },
+              {
+                "name": "http fetch time",
+                "value": `${Math.round(dbWriteStart - efEnd)}ms`,
+                "inline": true
+              },
+              {
+                "name": "** **",
+                "value": "** **",
+                "inline": true
+              },
+              {
+                "name": "db write time",
+                "value": `${Math.round(batchEnd - dbWriteStart)}ms`,
+                "inline": true
+              },
+              {
+                "name": "Total time",
+                "value": `${Math.round(batchEnd - batchStart)}ms`,
+                "inline": true
+              },
+              {
+                "name": "** **",
+                "value": "** **",
+                "inline": true
+              },
+              {
+                "name": "batch size",
+                "value": `${DB_BATCH_SIZE}`,
+                "inline": true
+              },
+              {
+                "name": "db batch size",
+                "value": `${DB_BATCH_SIZE}`,
+                "inline": true
+              },
+              {
+                "name": "entries written",
+                "value": `${validResults.length}`,
+                "inline": true
+              }
+            ],
+            "timestamp": new Date().toISOString(),
+          }
+        ],
+        "username": "what",
+        "attachments": []
+      },
+      responseType: 'json',
+      timeout: {
+        request: 10000
+      },
+      retry: {
+        limit: 2,
+        methods: ['POST']
+      }
+    }).catch((error) => {
+      console.error("Error sending completion message:", error.message);
+    });
+
     if (runOnce || shouldExit) {
       break;
     }
+
   }
 
   db.close();
