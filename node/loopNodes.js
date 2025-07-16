@@ -156,7 +156,7 @@ process.on("SIGINT", () => {
             "fields": [
               {
                 "name": "starting node",
-                "value": `${rowsToProcess[0].url}`,
+                "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
                 "inline": true
               },
               {
@@ -166,7 +166,7 @@ process.on("SIGINT", () => {
               },
               {
                 "name": "ending node",
-                "value": `${rowsToProcess[rowsToProcess.length - 1].url}`,
+                "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
                 "inline": true
               },
               {
