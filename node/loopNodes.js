@@ -1,6 +1,6 @@
 const Database = require("better-sqlite3");
 const got = require("got");
-const formatTime = require("./utils/timeFormatter.js");
+const { formatTime } = require("./utils/timeFormatter.js");
 require('dotenv').config();
 
 // check for DISCORD_WEBHOOK_URL in .env file
@@ -200,8 +200,8 @@ process.on("SIGINT", () => {
                 "inline": true
               },
               {
-                "name": "batch size",
-                "value": `${DB_BATCH_SIZE}`,
+                "name": "concurrency",
+                "value": `${CONCURRENCY_LEVEL}`,
                 "inline": true
               },
               {
