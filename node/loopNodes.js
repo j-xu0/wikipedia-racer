@@ -74,7 +74,7 @@ process.on("SIGINT", () => {
 (async () => {
   while (true) {
     console.log("Fetching entries to process...");
-    
+
     const batchStart = performance.now();
     const efStart = performance.now();
     const rowsToProcess = db
@@ -103,19 +103,19 @@ process.on("SIGINT", () => {
     }
 
     console.log(`Processing ${fetchChunks.length} chunks of ${CONCURRENCY_LEVEL} entries each...`);
-    
+
     let allResults = [];
     for (let chunkIndex = 0; chunkIndex < fetchChunks.length; chunkIndex++) {
       const chunk = fetchChunks[chunkIndex];
       console.log(`Processing chunk ${chunkIndex + 1}/${fetchChunks.length} (${chunk.length} entries)...`);
-      
+
       const promises = chunk.map((entryString) =>
         processEntry(entryString)
       );
 
       const chunkResults = await Promise.all(promises);
       allResults = allResults.concat(chunkResults);
-      
+
       // Small delay between chunks to be nice to the server
       if (chunkIndex < fetchChunks.length - 1) {
         await new Promise(resolve => setTimeout(resolve, 50));
@@ -138,7 +138,7 @@ process.on("SIGINT", () => {
       console.log(`Writing ${validResults.length} valid results to database...`);
       newRowsInserted = batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
     }
-    
+
     const batchEnd = performance.now();
     console.log(
       `Batch with size ${rowsToProcess.length} processed in ${Math.round(
