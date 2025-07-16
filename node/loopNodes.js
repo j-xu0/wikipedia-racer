@@ -133,9 +133,10 @@ process.on("SIGINT", () => {
 
     const dbWriteStart = performance.now();
 
+    let newRowsInserted = 0;
     if (validResults.length > 0) {
       console.log(`Writing ${validResults.length} valid results to database...`);
-      batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
+      newRowsInserted = batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
     }
     
     const batchEnd = performance.now();
@@ -213,6 +214,11 @@ process.on("SIGINT", () => {
                 "name": "entries written",
                 "value": `${validResults.length}`,
                 "inline": true
+              },
+              {
+                "name": "new rows inserted",
+                "value": `${newRowsInserted}`,
+                "inline": true
               }
             ],
             "timestamp": new Date().toISOString(),
@@ -246,17 +252,18 @@ process.on("SIGINT", () => {
 function batchWriteToDb(results) {
   const updateStmt = db.prepare("UPDATE entries SET outlinks = ?, title = ? WHERE url = ?");
   const insertStmt = db.prepare("INSERT OR IGNORE INTO entries (url) VALUES ($url)");
-
+  let newRowsInserted = 0;
   const transaction = db.transaction((batchResults) => {
     for (const result of batchResults) {
       updateStmt.run(JSON.stringify(result.data.outlinks), result.data.title, result.entry);
       for (const ol of result.data.outlinks) {
-        insertStmt.run({ url: ol });
+        const info = insertStmt.run({ url: ol });
+        if (info.changes > 0) newRowsInserted++;
       }
     }
   });
-
   transaction(results);
+  return newRowsInserted;
 }
 
 
