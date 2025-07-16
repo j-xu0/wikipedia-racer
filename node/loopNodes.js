@@ -1,5 +1,6 @@
 const Database = require("better-sqlite3");
 const got = require("got");
+const formatTime = require("./utils/timeFormatter.js");
 require('dotenv').config();
 
 // check for DISCORD_WEBHOOK_URL in .env file
@@ -170,12 +171,12 @@ process.on("SIGINT", () => {
               },
               {
                 "name": "db fetch time",
-                "value": `${Math.round(efEnd - efStart)}ms`,
+                "value": `${formatTime(efEnd - efStart)} (${Math.round(efEnd - efStart)}ms)`,
                 "inline": true
               },
               {
                 "name": "http fetch time",
-                "value": `${Math.round(dbWriteStart - efEnd)}ms`,
+                "value": `${formatTime(dbWriteStart - efEnd)} (${Math.round(dbWriteStart - efEnd)}ms)`,
                 "inline": true
               },
               {
@@ -185,12 +186,12 @@ process.on("SIGINT", () => {
               },
               {
                 "name": "db write time",
-                "value": `${Math.round(batchEnd - dbWriteStart)}ms`,
+                "value": `${formatTime(batchEnd - dbWriteStart)} (${Math.round(batchEnd - dbWriteStart)}ms)`,
                 "inline": true
               },
               {
                 "name": "Total time",
-                "value": `${Math.round(batchEnd - batchStart)}ms`,
+                "value": `${formatTime(batchEnd - batchStart)} (${Math.round(batchEnd - batchStart)}ms)`,
                 "inline": true
               },
               {
