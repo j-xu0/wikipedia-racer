@@ -160,13 +160,13 @@ process.on("SIGINT", () => {
                 "inline": true
               },
               {
-                "name": "** **",
-                "value": "** **",
+                "name": "ending node",
+                "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
                 "inline": true
               },
               {
-                "name": "ending node",
-                "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
+                "name": "** **",
+                "value": "** **",
                 "inline": true
               },
               {
