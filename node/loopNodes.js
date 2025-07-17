@@ -224,7 +224,7 @@ process.on("SIGINT", () => {
             "timestamp": new Date().toISOString(),
           }
         ],
-        "username": "what",
+        "username": "DB Stats Logger",
         "attachments": []
       },
       responseType: 'json',
