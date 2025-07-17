@@ -5,6 +5,7 @@ const Database = require("better-sqlite3");
 
 const fs = require("fs");
 const { formatBytes } = require("./utils/formatBytes.js");
+const { formatTime } = require("./utils/timeFormatter.js");
 require("dotenv").config();
 
 if (!process.env.DISCORD_WEBHOOK_URL) {
@@ -14,6 +15,7 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
 
 const dbFilePath = "entries.db";
 const db = new Database(dbFilePath);
+const startTime = performance.now();
 
 const nullRows = db.prepare("SELECT COUNT(*) AS count FROM entries WHERE outlinks IS NULL").get().count;
 const totalRows = db.prepare("SELECT COUNT(*) AS count FROM entries").get().count;
@@ -23,6 +25,7 @@ try {
 } catch {}
 
 db.close();
+const endTime = performance.now();
 
 const embed = {
   "title": "DB Stats",
@@ -41,6 +44,11 @@ const embed = {
     {
       "name": "DB file size",
       "value": `${formatBytes(dbSize)}`,
+      "inline": true
+    },
+    {
+      "name": "Run time",
+      "value": `${formatTime(endTime - startTime)} (${Math.round(endTime - startTime)}ms)`,
       "inline": true
     }
   ],
