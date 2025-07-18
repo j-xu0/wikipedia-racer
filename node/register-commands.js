@@ -15,8 +15,11 @@ if (!process.env.DISCORD_APPLICATION_ID) {
 
 const commands = [
   new SlashCommandBuilder()
-    .setName('stats')
+    .setName('queue-stats')
     .setDescription('Queue a database stats run (will execute after current batch finishes)'),
+  new SlashCommandBuilder()
+    .setName('cancel-stats')
+    .setDescription('Cancel a queued stats run'),
   new SlashCommandBuilder()
     .setName('stop')
     .setDescription('Stop the batch processing after current batch finishes'),

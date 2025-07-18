@@ -47,8 +47,11 @@ class WikiScraperServer {
 
       try {
         switch (commandName) {
-          case 'stats':
+          case 'queue-stats':
             await this.handleStatsCommand(interaction);
+            break;
+          case 'cancel-stats':
+            await this.handleCancelStatsCommand(interaction);
             break;
           case 'stop':
             await this.handleStopCommand(interaction);
@@ -99,8 +102,11 @@ class WikiScraperServer {
   async registerSlashCommands() {
     const commands = [
       new SlashCommandBuilder()
-        .setName('stats')
+        .setName('queue-stats')
         .setDescription('Queue a database stats run (will execute after current batch finishes)'),
+      new SlashCommandBuilder()
+        .setName('cancel-stats')
+        .setDescription('Cancel a queued stats run'),
       new SlashCommandBuilder()
         .setName('stop')
         .setDescription('Stop the batch processing after current batch finishes'),
@@ -156,7 +162,7 @@ class WikiScraperServer {
   }
 
   async handleStatsCommand(interaction) {
-    console.log(`Stats command received from ${interaction.user.tag}`);
+    console.log(`Queue-stats command received from ${interaction.user.tag}`);
 
     // Acknowledge the interaction immediately to prevent timeout
     await interaction.deferReply();
@@ -176,6 +182,22 @@ class WikiScraperServer {
     } else {
       await interaction.editReply('📊 Running stats now...');
       this.runLogStats();
+    }
+  }
+
+  async handleCancelStatsCommand(interaction) {
+    console.log(`Cancel-stats command received from ${interaction.user.tag}`);
+
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+
+    if (this.logStatsQueued) {
+      this.logStatsQueued = false;
+      await interaction.editReply('❌ Queued stats run has been cancelled.');
+    } else if (this.logStatsRunning) {
+      await interaction.editReply('⚠️ Cannot cancel stats that are currently running.');
+    } else {
+      await interaction.editReply('⚠️ No stats run queued to cancel.');
     }
   }
 
