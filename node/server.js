@@ -28,6 +28,7 @@ class WikiScraperServer {
     this.currentBatch = null;
     this.isRunning = false;
     this.logStatsQueued = false;
+    this.logStatsRunning = false;
     this.shouldStop = false;
     
     this.setupDiscordBot();
@@ -136,7 +137,16 @@ class WikiScraperServer {
   async handleStatsCommand(interaction) {
     console.log(`Stats command received from ${interaction.user.tag}`);
     
+    if (this.logStatsRunning) {
+      await interaction.reply('⚠️ Stats are currently running. Please wait for them to complete.');
+      return;
+    }
+    
     if (this.isRunning) {
+      if (this.logStatsQueued) {
+        await interaction.reply('⚠️ Stats command is already queued. Please wait for it to complete.');
+        return;
+      }
       this.logStatsQueued = true;
       await interaction.reply('📊 Stats command queued. Will run after current batch finishes.');
     } else {
@@ -170,9 +180,19 @@ class WikiScraperServer {
   }
 
   async handleStatusCommand(interaction) {
-    const status = this.isRunning ? 
-      `🟢 Running (Stats queued: ${this.logStatsQueued ? 'Yes' : 'No'})` : 
-      '🔴 Stopped';
+    let status;
+    if (this.isRunning) {
+      status = `🟢 Running (Stats queued: ${this.logStatsQueued ? 'Yes' : 'No'})`;
+      if (this.shouldStop) {
+        status += ' - 🛑 Stop pending';
+      }
+    } else {
+      status = '🔴 Stopped';
+    }
+    
+    if (this.logStatsRunning) {
+      status += ' - 📊 Stats currently running';
+    }
     
     await interaction.reply(`Status: ${status}`);
   }
@@ -241,6 +261,7 @@ class WikiScraperServer {
 
   runLogStats() {
     console.log('Running logDbStats.js...');
+    this.logStatsRunning = true;
     
     const logStatsPath = path.join(__dirname, 'logDbStats.js');
     const statsProcess = spawn('node', [logStatsPath], {
@@ -257,10 +278,12 @@ class WikiScraperServer {
 
     statsProcess.on('close', (code) => {
       console.log(`Stats process exited with code ${code}`);
+      this.logStatsRunning = false;
     });
 
     statsProcess.on('error', (error) => {
       console.error('Error running stats process:', error);
+      this.logStatsRunning = false;
     });
   }
 
