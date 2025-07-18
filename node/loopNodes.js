@@ -34,7 +34,7 @@ const url = `http://localhost:3001/`;
 const CONCURRENCY_LEVEL = 100; // Number of concurrent fetches per chunk
 const DB_BATCH_SIZE = 1000; // Total entries to fetch before writing to DB
 
-const runOnce = true; // Set to true to run the loop once, false to run indefinitely
+const runOnce = process.env.RUN_ONCE === 'true' || true; // Set to true to run the loop once, false to run indefinitely
 
 
 async function processEntry(entryValue) {

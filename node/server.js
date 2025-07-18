@@ -1,0 +1,293 @@
+const { Client, GatewayIntentBits, SlashCommandBuilder, Routes } = require('discord.js');
+const { REST } = require('@discordjs/rest');
+const { spawn } = require('child_process');
+const path = require('path');
+require('dotenv').config();
+
+// Check for required environment variables
+if (!process.env.DISCORD_BOT_TOKEN) {
+  console.error("DISCORD_BOT_TOKEN not set in .env file.");
+  process.exit(1);
+}
+
+if (!process.env.DISCORD_WEBHOOK_URL) {
+  console.error("DISCORD_WEBHOOK_URL not set in .env file.");
+  process.exit(1);
+}
+
+if (!process.env.DISCORD_APPLICATION_ID) {
+  console.error("DISCORD_APPLICATION_ID not set in .env file.");
+  process.exit(1);
+}
+
+class WikiScraperServer {
+  constructor() {
+    this.client = new Client({ 
+      intents: [GatewayIntentBits.Guilds] 
+    });
+    this.currentBatch = null;
+    this.isRunning = false;
+    this.logStatsQueued = false;
+    this.shouldStop = false;
+    
+    this.setupDiscordBot();
+    this.setupGracefulShutdown();
+  }
+
+  setupDiscordBot() {
+    this.client.on('ready', () => {
+      console.log(`Discord bot logged in as ${this.client.user.tag}!`);
+    });
+
+    this.client.on('interactionCreate', async (interaction) => {
+      if (!interaction.isChatInputCommand()) return;
+
+      const { commandName } = interaction;
+
+      try {
+        switch (commandName) {
+          case 'stats':
+            await this.handleStatsCommand(interaction);
+            break;
+          case 'stop':
+            await this.handleStopCommand(interaction);
+            break;
+          case 'start':
+            await this.handleStartCommand(interaction);
+            break;
+          case 'status':
+            await this.handleStatusCommand(interaction);
+            break;
+          default:
+            await interaction.reply({ content: 'Unknown command!', ephemeral: true });
+        }
+      } catch (error) {
+        console.error('Error handling slash command:', error);
+        if (!interaction.replied) {
+          await interaction.reply({ content: 'An error occurred while processing your command.', ephemeral: true });
+        }
+      }
+    });
+
+    this.client.on('error', (error) => {
+      console.error('Discord client error:', error);
+    });
+  }
+
+  async registerSlashCommands() {
+    const commands = [
+      new SlashCommandBuilder()
+        .setName('stats')
+        .setDescription('Queue a database stats run (will execute after current batch finishes)'),
+      new SlashCommandBuilder()
+        .setName('stop')
+        .setDescription('Stop the batch processing after current batch finishes'),
+      new SlashCommandBuilder()
+        .setName('start')
+        .setDescription('Start continuous batch processing'),
+      new SlashCommandBuilder()
+        .setName('status')
+        .setDescription('Check current status of the server')
+    ].map(command => command.toJSON());
+
+    const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_BOT_TOKEN);
+
+    try {
+      console.log('Started refreshing application (/) commands.');
+      console.log(`Registering commands for application ID: ${process.env.DISCORD_APPLICATION_ID}`);
+
+      const result = await rest.put(
+        Routes.applicationCommands(process.env.DISCORD_APPLICATION_ID),
+        { body: commands }
+      );
+
+      console.log(`Successfully reloaded ${result.length} application (/) commands.`);
+      console.log('Commands registered:', result.map(cmd => cmd.name).join(', '));
+    } catch (error) {
+      console.error('Error registering slash commands:', error);
+      if (error.code === 50001) {
+        console.error('Missing Access - Check your bot permissions and application ID');
+      } else if (error.code === 10002) {
+        console.error('Unknown Application - Check your DISCORD_APPLICATION_ID');
+      }
+    }
+  }
+
+  setupGracefulShutdown() {
+    process.on('SIGINT', () => {
+      console.log('\x1b[31;1mGraceful shutdown requested...\x1b[0m');
+      this.shouldStop = true;
+      this.stopCurrentBatch();
+      setTimeout(() => {
+        process.exit(0);
+      }, 5000);
+    });
+
+    process.on('SIGTERM', () => {
+      console.log('\x1b[31;1mGraceful shutdown requested...\x1b[0m');
+      this.shouldStop = true;
+      this.stopCurrentBatch();
+      setTimeout(() => {
+        process.exit(0);
+      }, 5000);
+    });
+  }
+
+  async handleStatsCommand(interaction) {
+    console.log(`Stats command received from ${interaction.user.tag}`);
+    
+    if (this.isRunning) {
+      this.logStatsQueued = true;
+      await interaction.reply('📊 Stats command queued. Will run after current batch finishes.');
+    } else {
+      await interaction.reply('📊 Running stats immediately...');
+      this.runLogStats();
+    }
+  }
+
+  async handleStopCommand(interaction) {
+    console.log(`Stop command received from ${interaction.user.tag}`);
+    
+    if (this.isRunning) {
+      this.shouldStop = true;
+      this.stopCurrentBatch();
+      await interaction.reply('🛑 Stopping after current batch finishes...');
+    } else {
+      await interaction.reply('⚠️ No batch is currently running.');
+    }
+  }
+
+  async handleStartCommand(interaction) {
+    console.log(`Start command received from ${interaction.user.tag}`);
+    
+    if (this.isRunning) {
+      await interaction.reply('⚠️ Server is already running batches.');
+    } else {
+      this.shouldStop = false;
+      this.startBatchLoop();
+      await interaction.reply('▶️ Started continuous batch processing.');
+    }
+  }
+
+  async handleStatusCommand(interaction) {
+    const status = this.isRunning ? 
+      `🟢 Running (Stats queued: ${this.logStatsQueued ? 'Yes' : 'No'})` : 
+      '🔴 Stopped';
+    
+    await interaction.reply(`Status: ${status}`);
+  }
+
+  startBatchLoop() {
+    if (this.isRunning) {
+      console.log('Batch loop already running');
+      return;
+    }
+
+    this.isRunning = true;
+    console.log('Starting continuous batch processing...');
+    this.runNextBatch();
+  }
+
+  runNextBatch() {
+    if (this.shouldStop) {
+      console.log('Stopping batch loop as requested');
+      this.isRunning = false;
+      return;
+    }
+
+    console.log('Starting new batch...');
+    
+    const loopNodesPath = path.join(__dirname, 'loopNodes.js');
+    this.currentBatch = spawn('node', [loopNodesPath], {
+      stdio: 'pipe',
+      env: { ...process.env, RUN_ONCE: 'true' }
+    });
+
+    this.currentBatch.stdout.on('data', (data) => {
+      process.stdout.write(data);
+    });
+
+    this.currentBatch.stderr.on('data', (data) => {
+      process.stderr.write(data);
+    });
+
+    this.currentBatch.on('close', (code) => {
+      console.log(`Batch process exited with code ${code}`);
+      this.currentBatch = null;
+
+      if (this.logStatsQueued) {
+        console.log('Running queued stats command...');
+        this.logStatsQueued = false;
+        this.runLogStats();
+      }
+
+      if (!this.shouldStop) {
+        // Small delay before next batch
+        setTimeout(() => {
+          this.runNextBatch();
+        }, 1000);
+      } else {
+        this.isRunning = false;
+        console.log('Batch loop stopped');
+      }
+    });
+
+    this.currentBatch.on('error', (error) => {
+      console.error('Error starting batch process:', error);
+      this.currentBatch = null;
+      this.isRunning = false;
+    });
+  }
+
+  runLogStats() {
+    console.log('Running logDbStats.js...');
+    
+    const logStatsPath = path.join(__dirname, 'logDbStats.js');
+    const statsProcess = spawn('node', [logStatsPath], {
+      stdio: 'pipe'
+    });
+
+    statsProcess.stdout.on('data', (data) => {
+      process.stdout.write(data);
+    });
+
+    statsProcess.stderr.on('data', (data) => {
+      process.stderr.write(data);
+    });
+
+    statsProcess.on('close', (code) => {
+      console.log(`Stats process exited with code ${code}`);
+    });
+
+    statsProcess.on('error', (error) => {
+      console.error('Error running stats process:', error);
+    });
+  }
+
+  stopCurrentBatch() {
+    if (this.currentBatch) {
+      console.log('Stopping current batch...');
+      this.currentBatch.kill('SIGINT');
+    }
+  }
+
+  async start() {
+    try {
+      await this.client.login(process.env.DISCORD_BOT_TOKEN);
+      console.log('Discord bot connected successfully');
+      
+      // Register slash commands
+      await this.registerSlashCommands();
+      
+      // Start the batch loop automatically
+      this.startBatchLoop();
+    } catch (error) {
+      console.error('Error starting Discord bot:', error);
+      process.exit(1);
+    }
+  }
+}
+
+// Create and start the server
+const server = new WikiScraperServer();
+server.start();

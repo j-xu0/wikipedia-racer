@@ -6,11 +6,23 @@
   "author": "",
   "type": "commonjs",
   "main": "index.js",
+  "bin": {
+    "wiki-scraper": "./cli.js"
+  },
   "scripts": {
+    "start": "node server.js",
+    "loop": "node loopNodes.js",
+    "stats": "node logDbStats.js",
+    "cli": "node cli.js",
+    "register-commands": "node register-commands.js",
+    "generate-invite": "node generate-invite.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "dependencies": {
+    "@discordjs/rest": "^2.5.1",
     "better-sqlite3": "^12.2.0",
+    "commander": "^14.0.0",
+    "discord.js": "^14.21.0",
     "dotenv": "^17.2.0",
     "got": "^11.8.6"
   }
