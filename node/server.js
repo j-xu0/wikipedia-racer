@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, SlashCommandBuilder, Routes } = require('discord.js');
+const { Client, GatewayIntentBits, SlashCommandBuilder, Routes, EmbedBuilder } = require('discord.js');
 const { REST } = require('@discordjs/rest');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -162,19 +162,19 @@ class WikiScraperServer {
     await interaction.deferReply();
     
     if (this.logStatsRunning) {
-      await interaction.editReply('⚠️ Stats are currently running. Please wait for them to complete.');
+      await interaction.editReply('⚠️ Stats already running. Please wait.');
       return;
     }
     
     if (this.isRunning) {
       if (this.logStatsQueued) {
-        await interaction.editReply('⚠️ Stats command is already queued. Please wait for it to complete.');
+        await interaction.editReply('⚠️ Stats already queued.');
         return;
       }
       this.logStatsQueued = true;
-      await interaction.editReply('📊 Stats command queued. Will run after current batch finishes.');
+      await interaction.editReply('📊 Stats queued for after current batch.');
     } else {
-      await interaction.editReply('📊 Running stats immediately...');
+      await interaction.editReply('📊 Running stats now...');
       this.runLogStats();
     }
   }
@@ -189,9 +189,9 @@ class WikiScraperServer {
     if (this.isRunning) {
       this.shouldStop = true;
       this.stopCurrentBatchGracefully();
-      await interaction.editReply('🛑 Stopping after current batch finishes...');
+      await interaction.editReply('🛑 Stopping after current batch...');
     } else {
-      await interaction.editReply('⚠️ No batch is currently running.');
+      await interaction.editReply('⚠️ Not currently running.');
     }
   }
 
@@ -202,11 +202,11 @@ class WikiScraperServer {
     await interaction.deferReply();
     
     if (this.isRunning) {
-      await interaction.editReply('⚠️ Server is already running batches.');
+      await interaction.editReply('⚠️ Already running batches.');
     } else {
       this.shouldStop = false;
       this.startBatchLoop();
-      await interaction.editReply('▶️ Started continuous batch processing.');
+      await interaction.editReply('▶️ Started batch processing.');
     }
   }
 
@@ -214,21 +214,36 @@ class WikiScraperServer {
     // Acknowledge the interaction immediately to prevent timeout
     await interaction.deferReply();
     
-    let status;
+    // Determine batch processing status
+    let batchStatus, batchColor;
     if (this.isRunning) {
-      status = `🟢 Running (Stats queued: ${this.logStatsQueued ? 'Yes' : 'No'})`;
       if (this.shouldStop) {
-        status += ' - 🛑 Stop pending';
+        batchStatus = '🟡 Stopping after current batch';
+        batchColor = 0xFFA500; // Orange
+      } else {
+        batchStatus = '🟢 Running';
+        batchColor = 0x00FF00; // Green
       }
     } else {
-      status = '🔴 Stopped';
+      batchStatus = '🔴 Stopped';
+      batchColor = 0xFF0000; // Red
     }
-    
-    if (this.logStatsRunning) {
-      status += ' - 📊 Stats currently running';
-    }
-    
-    await interaction.editReply(`Status: ${status}`);
+
+    // Create embed
+    const embed = new EmbedBuilder()
+      .setTitle('🤖 Wiki Scraper Status')
+      .setColor(batchColor)
+      .addFields(
+        { name: 'Batch Processing', value: batchStatus, inline: true },
+        { name: 'Stats Queue', value: this.logStatsQueued ? '✅ Queued' : '❌ None', inline: true },
+        { name: '** **', value: ' ', inline: true }, // Empty field for spacing
+        { name: 'Current Batch', value: this.currentBatch ? '🔄 Processing' : '⌛ None', inline: true },
+        { name: 'Stats Running', value: this.logStatsRunning ? '🔄 Active' : '⌛ Idle', inline: true },
+      )
+      .setTimestamp()
+      .setFooter({ text: 'Last updated' });
+
+    await interaction.editReply({ embeds: [embed] });
   }
 
   startBatchLoop() {
