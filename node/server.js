@@ -160,7 +160,7 @@ class WikiScraperServer {
     
     if (this.isRunning) {
       this.shouldStop = true;
-      this.stopCurrentBatch();
+      this.stopCurrentBatchGracefully();
       await interaction.reply('🛑 Stopping after current batch finishes...');
     } else {
       await interaction.reply('⚠️ No batch is currently running.');
@@ -290,8 +290,16 @@ class WikiScraperServer {
   stopCurrentBatch() {
     if (this.currentBatch) {
       console.log('Stopping current batch...');
+      // Only send SIGINT if we're doing a force shutdown (like Ctrl+C)
+      // For Discord stop commands, let the batch finish naturally
       this.currentBatch.kill('SIGINT');
     }
+  }
+
+  stopCurrentBatchGracefully() {
+    // For Discord stop commands - don't kill the process, just set the flag
+    // The batch will finish naturally and then stop the loop
+    console.log('Gracefully stopping after current batch...');
   }
 
   async start() {
