@@ -60,12 +60,33 @@ class WikiScraperServer {
             await this.handleStatusCommand(interaction);
             break;
           default:
-            await interaction.reply({ content: 'Unknown command!', ephemeral: true });
+            if (!interaction.replied && !interaction.deferred) {
+              await interaction.reply({ content: 'Unknown command!', flags: 64 }); // 64 is EPHEMERAL flag
+            }
         }
       } catch (error) {
         console.error('Error handling slash command:', error);
-        if (!interaction.replied) {
-          await interaction.reply({ content: 'An error occurred while processing your command.', ephemeral: true });
+        
+        // Handle specific Discord API errors
+        if (error.code === 10062) {
+          console.error('Interaction expired - command took too long to respond');
+          return;
+        }
+        
+        if (error.code === 40060) {
+          console.error('Interaction already acknowledged');
+          return;
+        }
+        
+        // Try to respond if we haven't already
+        try {
+          if (!interaction.replied && !interaction.deferred) {
+            await interaction.reply({ content: 'An error occurred while processing your command.', flags: 64 }); // 64 is EPHEMERAL flag
+          } else if (interaction.deferred) {
+            await interaction.editReply({ content: 'An error occurred while processing your command.' });
+          }
+        } catch (replyError) {
+          console.error('Failed to send error response:', replyError);
         }
       }
     });
@@ -137,49 +158,62 @@ class WikiScraperServer {
   async handleStatsCommand(interaction) {
     console.log(`Stats command received from ${interaction.user.tag}`);
     
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+    
     if (this.logStatsRunning) {
-      await interaction.reply('⚠️ Stats are currently running. Please wait for them to complete.');
+      await interaction.editReply('⚠️ Stats are currently running. Please wait for them to complete.');
       return;
     }
     
     if (this.isRunning) {
       if (this.logStatsQueued) {
-        await interaction.reply('⚠️ Stats command is already queued. Please wait for it to complete.');
+        await interaction.editReply('⚠️ Stats command is already queued. Please wait for it to complete.');
         return;
       }
       this.logStatsQueued = true;
-      await interaction.reply('📊 Stats command queued. Will run after current batch finishes.');
+      await interaction.editReply('📊 Stats command queued. Will run after current batch finishes.');
     } else {
-      await interaction.reply('📊 Running stats immediately...');
+      await interaction.editReply('📊 Running stats immediately...');
       this.runLogStats();
     }
   }
 
   async handleStopCommand(interaction) {
     console.log(`Stop command received from ${interaction.user.tag}`);
+    console.log(`Current state: isRunning=${this.isRunning}, shouldStop=${this.shouldStop}, currentBatch=${!!this.currentBatch}`);
+    
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
     
     if (this.isRunning) {
       this.shouldStop = true;
       this.stopCurrentBatchGracefully();
-      await interaction.reply('🛑 Stopping after current batch finishes...');
+      await interaction.editReply('🛑 Stopping after current batch finishes...');
     } else {
-      await interaction.reply('⚠️ No batch is currently running.');
+      await interaction.editReply('⚠️ No batch is currently running.');
     }
   }
 
   async handleStartCommand(interaction) {
     console.log(`Start command received from ${interaction.user.tag}`);
     
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+    
     if (this.isRunning) {
-      await interaction.reply('⚠️ Server is already running batches.');
+      await interaction.editReply('⚠️ Server is already running batches.');
     } else {
       this.shouldStop = false;
       this.startBatchLoop();
-      await interaction.reply('▶️ Started continuous batch processing.');
+      await interaction.editReply('▶️ Started continuous batch processing.');
     }
   }
 
   async handleStatusCommand(interaction) {
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+    
     let status;
     if (this.isRunning) {
       status = `🟢 Running (Stats queued: ${this.logStatsQueued ? 'Yes' : 'No'})`;
@@ -194,7 +228,7 @@ class WikiScraperServer {
       status += ' - 📊 Stats currently running';
     }
     
-    await interaction.reply(`Status: ${status}`);
+    await interaction.editReply(`Status: ${status}`);
   }
 
   startBatchLoop() {
@@ -204,13 +238,13 @@ class WikiScraperServer {
     }
 
     this.isRunning = true;
-    console.log('Starting continuous batch processing...');
+    console.log('Starting continuous batch processing... (isRunning set to true)');
     this.runNextBatch();
   }
 
   runNextBatch() {
     if (this.shouldStop) {
-      console.log('Stopping batch loop as requested');
+      console.log('Stopping batch loop as requested (isRunning set to false)');
       this.isRunning = false;
       return;
     }
@@ -248,14 +282,25 @@ class WikiScraperServer {
         }, 1000);
       } else {
         this.isRunning = false;
-        console.log('Batch loop stopped');
+        console.log('Batch loop stopped (isRunning set to false)');
       }
     });
 
     this.currentBatch.on('error', (error) => {
       console.error('Error starting batch process:', error);
       this.currentBatch = null;
-      this.isRunning = false;
+      
+      // Only set isRunning to false if we're supposed to stop
+      // Otherwise, try to start the next batch after a delay
+      if (this.shouldStop) {
+        this.isRunning = false;
+        console.log('Batch loop stopped due to error');
+      } else {
+        console.log('Retrying batch after error...');
+        setTimeout(() => {
+          this.runNextBatch();
+        }, 5000); // Wait 5 seconds before retrying
+      }
     });
   }
 
