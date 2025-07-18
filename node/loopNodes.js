@@ -1,6 +1,7 @@
 const Database = require("better-sqlite3");
 const got = require("got");
 const { formatTime } = require("./utils/timeFormatter.js");
+const { sendWebhook, updateWebhook } = require("./utils/webhookManager.js");
 require('dotenv').config();
 
 // check for DISCORD_WEBHOOK_URL in .env file
@@ -78,58 +79,6 @@ process.on("SIGTERM", () => {
   shouldExit = true;
   // Don't exit immediately, let the batch finish naturally
 });
-
-async function sendOrUpdateWebhook(embedData, isInitial = false) {
-  try {
-    if (isInitial) {
-      // Send initial message
-      const response = await got.post(`${process.env.DISCORD_WEBHOOK_URL}?wait=true`, {
-        json: {
-          "content": null,
-          "embeds": [embedData],
-          "username": "DB Stats Logger",
-          "attachments": []
-        },
-        responseType: 'json',
-        timeout: {
-          request: 10000
-        },
-        retry: {
-          limit: 2,
-          methods: ['POST']
-        }
-      });
-      
-      if (response.body && response.body.id) {
-        webhookMessageId = response.body.id;
-      }
-    } else if (webhookMessageId) {
-      // Update existing message
-      const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
-      const updateUrl = `${webhookUrl}/messages/${webhookMessageId}`;
-      
-      await got.patch(updateUrl, {
-        json: {
-          "content": null,
-          "embeds": [embedData],
-          "username": "DB Stats Logger",
-          "attachments": []
-        },
-        responseType: 'json',
-        timeout: {
-          request: 10000
-        },
-        retry: {
-          limit: 2,
-          methods: ['PATCH']
-        }
-      });
-    }
-  } catch (error) {
-    console.error("Error sending/updating webhook:", error.message);
-  }
-}
-
 
 (async () => {
   while (true) {
@@ -236,7 +185,7 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
       }
     };
 
-    await sendOrUpdateWebhook(initialEmbed, true);
+    webhookMessageId = await sendWebhook(process.env.DISCORD_WEBHOOK_URL, initialEmbed, "DB Stats Logger");
 
     const entriesToFetch = rowsToProcess.map(
       (row) => row.url
@@ -345,7 +294,9 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
         }
       };
 
-      await sendOrUpdateWebhook(progressEmbed);
+      if (webhookMessageId) {
+        await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, progressEmbed, "DB Stats Logger");
+      }
 
       // Small delay between chunks to be nice to the server
       if (chunkIndex < fetchChunks.length - 1) {
@@ -447,7 +398,9 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
       }
     };
 
-    await sendOrUpdateWebhook(writingEmbed);
+    if (webhookMessageId) {
+      await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, writingEmbed, "DB Stats Logger");
+    }
 
     let newRowsInserted = 0;
     if (validResults.length > 0) {
@@ -545,7 +498,9 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
       }
     };
 
-    await sendOrUpdateWebhook(completedEmbed);
+    if (webhookMessageId) {
+      await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, completedEmbed, "DB Stats Logger");
+    }
 
     if (runOnce || shouldExit) {
       break;
