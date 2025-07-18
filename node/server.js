@@ -22,15 +22,15 @@ if (!process.env.DISCORD_APPLICATION_ID) {
 
 class WikiScraperServer {
   constructor() {
-    this.client = new Client({ 
-      intents: [GatewayIntentBits.Guilds] 
+    this.client = new Client({
+      intents: [GatewayIntentBits.Guilds]
     });
     this.currentBatch = null;
     this.isRunning = false;
     this.logStatsQueued = false;
     this.logStatsRunning = false;
     this.shouldStop = false;
-    
+
     this.setupDiscordBot();
     this.setupGracefulShutdown();
   }
@@ -66,18 +66,18 @@ class WikiScraperServer {
         }
       } catch (error) {
         console.error('Error handling slash command:', error);
-        
+
         // Handle specific Discord API errors
         if (error.code === 10062) {
           console.error('Interaction expired - command took too long to respond');
           return;
         }
-        
+
         if (error.code === 40060) {
           console.error('Interaction already acknowledged');
           return;
         }
-        
+
         // Try to respond if we haven't already
         try {
           if (!interaction.replied && !interaction.deferred) {
@@ -157,15 +157,15 @@ class WikiScraperServer {
 
   async handleStatsCommand(interaction) {
     console.log(`Stats command received from ${interaction.user.tag}`);
-    
+
     // Acknowledge the interaction immediately to prevent timeout
     await interaction.deferReply();
-    
+
     if (this.logStatsRunning) {
       await interaction.editReply('⚠️ Stats already running. Please wait.');
       return;
     }
-    
+
     if (this.isRunning) {
       if (this.logStatsQueued) {
         await interaction.editReply('⚠️ Stats already queued.');
@@ -182,10 +182,10 @@ class WikiScraperServer {
   async handleStopCommand(interaction) {
     console.log(`Stop command received from ${interaction.user.tag}`);
     console.log(`Current state: isRunning=${this.isRunning}, shouldStop=${this.shouldStop}, currentBatch=${!!this.currentBatch}`);
-    
+
     // Acknowledge the interaction immediately to prevent timeout
     await interaction.deferReply();
-    
+
     if (this.isRunning) {
       this.shouldStop = true;
       this.stopCurrentBatchGracefully();
@@ -197,10 +197,10 @@ class WikiScraperServer {
 
   async handleStartCommand(interaction) {
     console.log(`Start command received from ${interaction.user.tag}`);
-    
+
     // Acknowledge the interaction immediately to prevent timeout
     await interaction.deferReply();
-    
+
     if (this.isRunning) {
       await interaction.editReply('⚠️ Already running batches.');
     } else {
@@ -213,7 +213,7 @@ class WikiScraperServer {
   async handleStatusCommand(interaction) {
     // Acknowledge the interaction immediately to prevent timeout
     await interaction.deferReply();
-    
+
     // Determine batch processing status
     let batchStatus, batchColor;
     if (this.isRunning) {
@@ -265,7 +265,7 @@ class WikiScraperServer {
     }
 
     console.log('Starting new batch...');
-    
+
     const loopNodesPath = path.join(__dirname, 'loopNodes.js');
     this.currentBatch = spawn('node', [loopNodesPath], {
       stdio: 'pipe',
@@ -314,7 +314,7 @@ class WikiScraperServer {
     this.currentBatch.on('error', (error) => {
       console.error('Error starting batch process:', error);
       this.currentBatch = null;
-      
+
       // Only set isRunning to false if we're supposed to stop
       // Otherwise, try to start the next batch after a delay
       if (this.shouldStop) {
@@ -332,7 +332,7 @@ class WikiScraperServer {
   runLogStats(callback) {
     console.log('Running logDbStats.js...');
     this.logStatsRunning = true;
-    
+
     const logStatsPath = path.join(__dirname, 'logDbStats.js');
     const statsProcess = spawn('node', [logStatsPath], {
       stdio: 'pipe'
@@ -378,10 +378,10 @@ class WikiScraperServer {
     try {
       await this.client.login(process.env.DISCORD_BOT_TOKEN);
       console.log('Discord bot connected successfully');
-      
+
       // Register slash commands
       await this.registerSlashCommands();
-      
+
       // Start the batch loop automatically
       this.startBatchLoop();
     } catch (error) {
