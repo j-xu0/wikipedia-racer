@@ -65,10 +65,70 @@ async function processEntry(entryValue) {
 
 
 let shouldExit = false;
+let webhookMessageId = null; // Store the message ID for editing
+
 process.on("SIGINT", () => {
   console.log("\x1b[31;1mGraceful shutdown requested. Will exit after current batch.\x1b[0m");
   shouldExit = true;
+  // Don't exit immediately, let the batch finish naturally
 });
+
+process.on("SIGTERM", () => {
+  console.log("\x1b[31;1mGraceful shutdown requested. Will exit after current batch.\x1b[0m");
+  shouldExit = true;
+  // Don't exit immediately, let the batch finish naturally
+});
+
+async function sendOrUpdateWebhook(embedData, isInitial = false) {
+  try {
+    if (isInitial) {
+      // Send initial message
+      const response = await got.post(`${process.env.DISCORD_WEBHOOK_URL}?wait=true`, {
+        json: {
+          "content": null,
+          "embeds": [embedData],
+          "username": "DB Stats Logger",
+          "attachments": []
+        },
+        responseType: 'json',
+        timeout: {
+          request: 10000
+        },
+        retry: {
+          limit: 2,
+          methods: ['POST']
+        }
+      });
+      
+      if (response.body && response.body.id) {
+        webhookMessageId = response.body.id;
+      }
+    } else if (webhookMessageId) {
+      // Update existing message
+      const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
+      const updateUrl = `${webhookUrl}/messages/${webhookMessageId}`;
+      
+      await got.patch(updateUrl, {
+        json: {
+          "content": null,
+          "embeds": [embedData],
+          "username": "DB Stats Logger",
+          "attachments": []
+        },
+        responseType: 'json',
+        timeout: {
+          request: 10000
+        },
+        retry: {
+          limit: 2,
+          methods: ['PATCH']
+        }
+      });
+    }
+  } catch (error) {
+    console.error("Error sending/updating webhook:", error.message);
+  }
+}
 
 
 (async () => {
@@ -91,6 +151,88 @@ process.on("SIGINT", () => {
       console.log("No more entries to process.");
       break;
     }
+
+    // Send initial embed - Stage 1: Started
+    const initialEmbed = {
+      "title": "Batch Started",
+      "description": `Processing ${rowsToProcess.length} entries`,
+      "color": 16776960, // Yellow
+      "fields": [
+        {
+          "name": "starting node",
+          "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "ending node",
+          "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db fetch time",
+          "value": `${formatTime(efEnd - efStart)} (${Math.round(efEnd - efStart)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "http fetch time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db write time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "Total time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "concurrency",
+          "value": `${CONCURRENCY_LEVEL}`,
+          "inline": true
+        },
+        {
+          "name": "db batch size",
+          "value": `${DB_BATCH_SIZE}`,
+          "inline": true
+        },
+        {
+          "name": "entries written",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "new rows inserted",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "Status",
+          "value": "🟡 Fetching HTTP data...",
+          "inline": false
+        }
+      ],
+      "timestamp": new Date().toISOString(),
+    };
+
+    await sendOrUpdateWebhook(initialEmbed, true);
 
     const entriesToFetch = rowsToProcess.map(
       (row) => row.url
@@ -116,6 +258,88 @@ process.on("SIGINT", () => {
       const chunkResults = await Promise.all(promises);
       allResults = allResults.concat(chunkResults);
 
+      // Update progress during HTTP fetching
+      const progressEmbed = {
+        "title": "Batch In Progress",
+        "description": `Processing ${rowsToProcess.length} entries`,
+        "color": 16753920, // Orange
+        "fields": [
+          {
+            "name": "starting node",
+            "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
+            "inline": true
+          },
+          {
+            "name": "ending node",
+            "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
+            "inline": true
+          },
+          {
+            "name": "** **",
+            "value": "** **",
+            "inline": true
+          },
+          {
+            "name": "db fetch time",
+            "value": `${formatTime(efEnd - efStart)} (${Math.round(efEnd - efStart)}ms)`,
+            "inline": true
+          },
+          {
+            "name": "http fetch time",
+            "value": "-",
+            "inline": true
+          },
+          {
+            "name": "** **",
+            "value": "** **",
+            "inline": true
+          },
+          {
+            "name": "db write time",
+            "value": "-",
+            "inline": true
+          },
+          {
+            "name": "Total time",
+            "value": "-",
+            "inline": true
+          },
+          {
+            "name": "** **",
+            "value": "** **",
+            "inline": true
+          },
+          {
+            "name": "concurrency",
+            "value": `${CONCURRENCY_LEVEL}`,
+            "inline": true
+          },
+          {
+            "name": "db batch size",
+            "value": `${DB_BATCH_SIZE}`,
+            "inline": true
+          },
+          {
+            "name": "entries written",
+            "value": "-",
+            "inline": true
+          },
+          {
+            "name": "new rows inserted",
+            "value": "-",
+            "inline": true
+          },
+          {
+            "name": "Status",
+            "value": `🟠 HTTP Progress: ${chunkIndex + 1}/${fetchChunks.length} chunks`,
+            "inline": false
+          }
+        ],
+        "timestamp": new Date().toISOString(),
+      };
+
+      await sendOrUpdateWebhook(progressEmbed);
+
       // Small delay between chunks to be nice to the server
       if (chunkIndex < fetchChunks.length - 1) {
         await new Promise(resolve => setTimeout(resolve, 50));
@@ -133,6 +357,88 @@ process.on("SIGINT", () => {
 
     const dbWriteStart = performance.now();
 
+    // Update embed - Stage 3: Writing to database
+    const writingEmbed = {
+      "title": "Batch Writing to Database",
+      "description": `Processing ${rowsToProcess.length} entries`,
+      "color": 255, // Blue
+      "fields": [
+        {
+          "name": "starting node",
+          "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "ending node",
+          "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db fetch time",
+          "value": `${formatTime(efEnd - efStart)} (${Math.round(efEnd - efStart)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "http fetch time",
+          "value": `${formatTime(dbWriteStart - efEnd)} (${Math.round(dbWriteStart - efEnd)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db write time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "Total time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "concurrency",
+          "value": `${CONCURRENCY_LEVEL}`,
+          "inline": true
+        },
+        {
+          "name": "db batch size",
+          "value": `${DB_BATCH_SIZE}`,
+          "inline": true
+        },
+        {
+          "name": "entries written",
+          "value": `${validResults.length}`,
+          "inline": true
+        },
+        {
+          "name": "new rows inserted",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "Status",
+          "value": "🔵 Writing to database...",
+          "inline": false
+        }
+      ],
+      "timestamp": new Date().toISOString(),
+    };
+
+    await sendOrUpdateWebhook(writingEmbed);
+
     let newRowsInserted = 0;
     if (validResults.length > 0) {
       console.log(`Writing ${validResults.length} valid results to database...`);
@@ -146,103 +452,94 @@ process.on("SIGINT", () => {
       )}ms`
     );
 
-    await got.post(`${process.env.DISCORD_WEBHOOK_URL}`, {
-      json: {
-        "content": null,
-        "embeds": [
-          {
-            "title": "Batch finished",
-            "description": null,
-            "color": 65280,
-            "fields": [
-              {
-                "name": "starting node",
-                "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
-                "inline": true
-              },
-              {
-                "name": "ending node",
-                "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
-                "inline": true
-              },
-              {
-                "name": "** **",
-                "value": "** **",
-                "inline": true
-              },
-              {
-                "name": "db fetch time",
-                "value": `${formatTime(efEnd - efStart)} (${Math.round(efEnd - efStart)}ms)`,
-                "inline": true
-              },
-              {
-                "name": "http fetch time",
-                "value": `${formatTime(dbWriteStart - efEnd)} (${Math.round(dbWriteStart - efEnd)}ms)`,
-                "inline": true
-              },
-              {
-                "name": "** **",
-                "value": "** **",
-                "inline": true
-              },
-              {
-                "name": "db write time",
-                "value": `${formatTime(batchEnd - dbWriteStart)} (${Math.round(batchEnd - dbWriteStart)}ms)`,
-                "inline": true
-              },
-              {
-                "name": "Total time",
-                "value": `${formatTime(batchEnd - batchStart)} (${Math.round(batchEnd - batchStart)}ms)`,
-                "inline": true
-              },
-              {
-                "name": "** **",
-                "value": "** **",
-                "inline": true
-              },
-              {
-                "name": "concurrency",
-                "value": `${CONCURRENCY_LEVEL}`,
-                "inline": true
-              },
-              {
-                "name": "db batch size",
-                "value": `${DB_BATCH_SIZE}`,
-                "inline": true
-              },
-              {
-                "name": "entries written",
-                "value": `${validResults.length}`,
-                "inline": true
-              },
-              {
-                "name": "new rows inserted",
-                "value": `${newRowsInserted}`,
-                "inline": true
-              }
-            ],
-            "timestamp": new Date().toISOString(),
-          }
-        ],
-        "username": "DB Stats Logger",
-        "attachments": []
-      },
-      responseType: 'json',
-      timeout: {
-        request: 10000
-      },
-      retry: {
-        limit: 2,
-        methods: ['POST']
-      }
-    }).catch((error) => {
-      console.error("Error sending completion message:", error.message);
-    });
+    // Final embed - Stage 4: Completed
+    const completedEmbed = {
+      "title": "Batch Completed",
+      "description": null,
+      "color": 65280, // Green
+      "fields": [
+        {
+          "name": "starting node",
+          "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "ending node",
+          "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db fetch time",
+          "value": `${formatTime(efEnd - efStart)} (${Math.round(efEnd - efStart)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "http fetch time",
+          "value": `${formatTime(dbWriteStart - efEnd)} (${Math.round(dbWriteStart - efEnd)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db write time",
+          "value": `${formatTime(batchEnd - dbWriteStart)} (${Math.round(batchEnd - dbWriteStart)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "Total time",
+          "value": `${formatTime(batchEnd - batchStart)} (${Math.round(batchEnd - batchStart)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "concurrency",
+          "value": `${CONCURRENCY_LEVEL}`,
+          "inline": true
+        },
+        {
+          "name": "db batch size",
+          "value": `${DB_BATCH_SIZE}`,
+          "inline": true
+        },
+        {
+          "name": "entries written",
+          "value": `${validResults.length}`,
+          "inline": true
+        },
+        {
+          "name": "new rows inserted",
+          "value": `${newRowsInserted}`,
+          "inline": true
+        },
+        {
+          "name": "Status",
+          "value": "✅ Completed successfully",
+          "inline": false
+        }
+      ],
+      "timestamp": new Date().toISOString(),
+    };
+
+    await sendOrUpdateWebhook(completedEmbed);
 
     if (runOnce || shouldExit) {
       break;
     }
 
+    // Reset webhook message ID for next batch
+    webhookMessageId = null;
   }
 
   db.close();
