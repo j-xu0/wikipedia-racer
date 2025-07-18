@@ -239,6 +239,7 @@ class WikiScraperServer {
         { name: '** **', value: ' ', inline: true }, // Empty field for spacing
         { name: 'Current Batch', value: this.currentBatch ? '🔄 Processing' : '⌛ None', inline: true },
         { name: 'Stats Running', value: this.logStatsRunning ? '🔄 Active' : '⌛ Idle', inline: true },
+        { name: '** **', value: ' ', inline: true }, // Empty field for spacing
       )
       .setTimestamp()
       .setFooter({ text: 'Last updated' });
