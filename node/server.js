@@ -272,11 +272,21 @@ class WikiScraperServer {
       if (this.logStatsQueued) {
         console.log('Running queued stats command...');
         this.logStatsQueued = false;
-        this.runLogStats();
+        // Wait for stats to finish before starting next batch
+        this.runLogStats(() => {
+          if (!this.shouldStop) {
+            setTimeout(() => {
+              this.runNextBatch();
+            }, 1000);
+          } else {
+            this.isRunning = false;
+            console.log('Batch loop stopped (isRunning set to false)');
+          }
+        });
+        return; // Prevent running next batch twice
       }
 
       if (!this.shouldStop) {
-        // Small delay before next batch
         setTimeout(() => {
           this.runNextBatch();
         }, 1000);
@@ -304,7 +314,7 @@ class WikiScraperServer {
     });
   }
 
-  runLogStats() {
+  runLogStats(callback) {
     console.log('Running logDbStats.js...');
     this.logStatsRunning = true;
     
@@ -324,11 +334,13 @@ class WikiScraperServer {
     statsProcess.on('close', (code) => {
       console.log(`Stats process exited with code ${code}`);
       this.logStatsRunning = false;
+      if (callback) callback();
     });
 
     statsProcess.on('error', (error) => {
       console.error('Error running stats process:', error);
       this.logStatsRunning = false;
+      if (callback) callback();
     });
   }
 
