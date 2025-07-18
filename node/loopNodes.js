@@ -153,6 +153,7 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
     }
 
     // Send initial embed - Stage 1: Started
+    const batchStartTime = new Date();
     const initialEmbed = {
       "title": "Batch Started",
       "description": `Processing ${rowsToProcess.length} entries`,
@@ -230,6 +231,9 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
         }
       ],
       "timestamp": new Date().toISOString(),
+      "footer": {
+        "text": `Started: ${batchStartTime.toLocaleTimeString()} ET`
+      }
     };
 
     await sendOrUpdateWebhook(initialEmbed, true);
@@ -336,6 +340,9 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
           }
         ],
         "timestamp": new Date().toISOString(),
+        "footer": {
+          "text": `Started: ${batchStartTime.toLocaleTimeString()} ET`
+        }
       };
 
       await sendOrUpdateWebhook(progressEmbed);
@@ -435,6 +442,9 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
         }
       ],
       "timestamp": new Date().toISOString(),
+      "footer": {
+        "text": `Started: ${batchStartTime.toLocaleTimeString()} ET`
+      }
     };
 
     await sendOrUpdateWebhook(writingEmbed);
@@ -530,6 +540,9 @@ async function sendOrUpdateWebhook(embedData, isInitial = false) {
         }
       ],
       "timestamp": new Date().toISOString(),
+      "footer": {
+        "text": `Started: ${batchStartTime.toLocaleTimeString()} ET`
+      }
     };
 
     await sendOrUpdateWebhook(completedEmbed);
