@@ -183,6 +183,16 @@ process.on("SIGTERM", () => {
           "inline": true
         },
         {
+          "name": "failed outlink inserts",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
           "name": "Status",
           "value": "🟡 Fetching HTTP data...",
           "inline": false
@@ -292,6 +302,16 @@ process.on("SIGTERM", () => {
             "inline": true
           },
           {
+            "name": "failed outlink inserts",
+            "value": "-",
+            "inline": true
+          },
+          {
+            "name": "** **",
+            "value": "** **",
+            "inline": true
+          },
+          {
             "name": "Status",
             "value": `🟠 HTTP Progress: ${chunkIndex + 1}/${fetchChunks.length} chunks`,
             "inline": false
@@ -396,6 +416,16 @@ process.on("SIGTERM", () => {
           "inline": true
         },
         {
+          "name": "failed outlink inserts",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
           "name": "Status",
           "value": "🔵 Writing to database...",
           "inline": false
@@ -412,9 +442,13 @@ process.on("SIGTERM", () => {
     }
 
     let newRowsInserted = 0;
+    let failedOutlinkInserts = 0;
     if (validResults.length > 0) {
       console.log(`Writing ${validResults.length} valid results to database...`);
-      newRowsInserted = batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
+      const writeResult = batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
+      // Destructure new rows inserted and failed outlink insert count
+      newRowsInserted = writeResult.newRowsInserted;
+      failedOutlinkInserts = writeResult.failedOutlinkInserts;
     }
 
     const batchEnd = performance.now();
@@ -492,7 +526,17 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "new rows inserted",
-          "value": `${commaFormatter(newRowsInserted)}`,
+          "value": `\`${commaFormatter(newRowsInserted)}\``,
+          "inline": true
+        },
+        {
+          "name": "failed outlink inserts",
+          "value": `\`${commaFormatter(failedOutlinkInserts)}\``,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
           "inline": true
         },
         {
@@ -537,6 +581,8 @@ function batchWriteToDb(results) {
     }
   }
 
+  // Calculate total unique outlinks before insertion attempts
+  const totalOutlinks = uniqueOutlinks.size;
   const transaction = db.transaction((batchResults, outlinks) => {
     for (const result of batchResults) {
       updateStmt.run(JSON.stringify(result.data.outlinks), result.data.title, result.entry);
@@ -549,7 +595,9 @@ function batchWriteToDb(results) {
 
   });
   transaction(results, uniqueOutlinks);
-  return newRowsInserted;
+  // Compute failed insertions: attempts minus successes
+  const failedOutlinkInserts = totalOutlinks - newRowsInserted;
+  return { newRowsInserted, failedOutlinkInserts };
 }
 
 
