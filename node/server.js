@@ -142,23 +142,24 @@ class WikiScraperServer {
   }
 
   setupGracefulShutdown() {
-    process.on('SIGINT', () => {
-      console.log('\x1b[31;1mGraceful shutdown requested...\x1b[0m');
-      this.shouldStop = true;
-      this.stopCurrentBatch();
-      setTimeout(() => {
-        process.exit(0);
-      }, 5000);
-    });
-
-    process.on('SIGTERM', () => {
-      console.log('\x1b[31;1mGraceful shutdown requested...\x1b[0m');
-      this.shouldStop = true;
-      this.stopCurrentBatch();
-      setTimeout(() => {
-        process.exit(0);
-      }, 5000);
-    });
+    let shutdownRequested = false;
+    const gracefulShutdown = (signal) => {
+      if (!shutdownRequested) {
+        shutdownRequested = true;
+        console.log('\x1b[31;1mGraceful shutdown requested...\x1b[0m');
+        this.shouldStop = true;
+        // Do NOT kill the current batch, let it finish naturally
+        console.log('Waiting for current batch to finish. Press Ctrl+C again to force quit.');
+      } else {
+        console.log('Force quitting...');
+        this.stopCurrentBatch();
+        setTimeout(() => {
+          process.exit(0);
+        }, 1000);
+      }
+    };
+    process.on('SIGINT', gracefulShutdown);
+    process.on('SIGTERM', gracefulShutdown);
   }
 
   async handleStatsCommand(interaction) {
