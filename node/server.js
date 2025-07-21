@@ -31,6 +31,9 @@ class WikiScraperServer {
     this.logStatsRunning = false;
     this.shouldStop = false;
 
+    // Track the interaction/user who called /stop
+    this.stopRequestedBy = null;
+
     this.setupDiscordBot();
     this.setupGracefulShutdown();
   }
@@ -212,6 +215,8 @@ class WikiScraperServer {
     if (this.isRunning) {
       this.shouldStop = true;
       this.stopCurrentBatchGracefully();
+      // Store the interaction to notify the user after stopping
+      this.stopRequestedBy = interaction;
       await interaction.editReply('🛑 Stopping after current batch...');
     } else {
       await interaction.editReply('⚠️ Not currently running.');
@@ -285,6 +290,15 @@ class WikiScraperServer {
     if (this.shouldStop) {
       console.log('Stopping batch loop as requested (isRunning set to false)');
       this.isRunning = false;
+      // Notify the user who called /stop, if any, and clear
+      if (this.stopRequestedBy) {
+        try {
+          this.stopRequestedBy.followUp({ content: `✅ Batch processing has fully stopped, <@${this.stopRequestedBy.user.id}>.`, allowedMentions: { users: [this.stopRequestedBy.user.id] } });
+        } catch (e) {
+          console.error('Failed to notify user after stop:', e);
+        }
+        this.stopRequestedBy = null;
+      }
       return;
     }
 
@@ -373,12 +387,29 @@ class WikiScraperServer {
     statsProcess.on('close', (code) => {
       console.log(`Stats process exited with code ${code}`);
       this.logStatsRunning = false;
+      // If stopping was requested and not running batches, notify user
+      if (this.shouldStop && !this.isRunning && this.stopRequestedBy) {
+        try {
+          this.stopRequestedBy.followUp({ content: `✅ Batch processing has fully stopped, <@${this.stopRequestedBy.user.id}>.`, allowedMentions: { users: [this.stopRequestedBy.user.id] } });
+        } catch (e) {
+          console.error('Failed to notify user after stop:', e);
+        }
+        this.stopRequestedBy = null;
+      }
       if (callback) callback();
     });
 
     statsProcess.on('error', (error) => {
       console.error('Error running stats process:', error);
       this.logStatsRunning = false;
+      if (this.shouldStop && !this.isRunning && this.stopRequestedBy) {
+        try {
+          this.stopRequestedBy.followUp({ content: `✅ Batch processing has fully stopped, <@${this.stopRequestedBy.user.id}>.`, allowedMentions: { users: [this.stopRequestedBy.user.id] } });
+        } catch (e) {
+          console.error('Failed to notify user after stop:', e);
+        }
+        this.stopRequestedBy = null;
+      }
       if (callback) callback();
     });
   }
