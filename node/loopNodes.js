@@ -1,5 +1,11 @@
 const Database = require("better-sqlite3");
 const got = require("got");
+const http = require("http");
+const https = require("https");
+
+// Use keep-alive agents for connection reuse
+const keepAliveHttpAgent = new http.Agent({ keepAlive: true });
+const keepAliveHttpsAgent = new https.Agent({ keepAlive: true });
 const { formatTime } = require("./utils/timeFormatter.js");
 const { sendWebhook, updateWebhook } = require("./utils/webhookManager.js");
 require('dotenv').config();
@@ -42,12 +48,17 @@ async function processEntry(entryValue) {
     const response = await got(`${url}?page=${entryValue}`, { 
       responseType: 'json',
       timeout: {
-        request: 30000
+        request: 15000 // Lower timeout for faster failover
       },
       retry: {
-        limit: 2,
+        limit: 1, // Reduce retries for speed
         methods: ['GET']
-      }
+      },
+      agent: {
+        http: keepAliveHttpAgent,
+        https: keepAliveHttpsAgent
+      },
+      decompress: false // Disable decompression if not needed
     });
     const fEnd = performance.now();
     const data = response.body;
