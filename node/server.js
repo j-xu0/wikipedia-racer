@@ -31,8 +31,12 @@ class WikiScraperServer {
     this.logStatsRunning = false;
     this.shouldStop = false;
 
-    // Track the interaction/user who called /stop
-    this.stopRequestedBy = null;
+    // Track the user and channel who called /stop
+    this.stopRequestedUserId = null;
+    this.stopRequestedChannelId = null;
+
+    // Track if shutdown was requested via Ctrl+C (vs Discord command)
+    this.shutdownRequested = false;
 
     this.setupDiscordBot();
     this.setupGracefulShutdown();
@@ -146,13 +150,22 @@ class WikiScraperServer {
 
   setupGracefulShutdown() {
     let shutdownRequested = false;
+    
     const gracefulShutdown = (signal) => {
       if (!shutdownRequested) {
         shutdownRequested = true;
+        this.shutdownRequested = true; // Mark that Ctrl+C was pressed
         console.log('\x1b[31;1mGraceful shutdown requested...\x1b[0m');
         this.shouldStop = true;
-        // Do NOT kill the current batch, let it finish naturally
-        console.log('Waiting for current batch to finish. Press Ctrl+C again to force quit.');
+        // Send SIGTERM to current batch to request graceful shutdown
+        if (this.currentBatch) {
+          console.log('Waiting for current batch to finish gracefully...');
+          console.log('Press Ctrl+C again to force quit.');
+        } else {
+          // No batch running, exit immediately
+          console.log('No batch running, shutting down immediately...');
+          process.exit(0);
+        }
       } else {
         console.log('Force quitting...');
         this.stopCurrentBatch();
@@ -215,8 +228,9 @@ class WikiScraperServer {
     if (this.isRunning) {
       this.shouldStop = true;
       this.stopCurrentBatchGracefully();
-      // Store the interaction to notify the user after stopping
-      this.stopRequestedBy = interaction;
+      // Store user and channel IDs to notify after stopping
+      this.stopRequestedUserId = interaction.user.id;
+      this.stopRequestedChannelId = interaction.channelId;
       await interaction.editReply('🛑 Stopping after current batch...');
     } else {
       await interaction.editReply('⚠️ Not currently running.');
@@ -291,13 +305,11 @@ class WikiScraperServer {
       console.log('Stopping batch loop as requested (isRunning set to false)');
       this.isRunning = false;
       // Notify the user who called /stop, if any, and clear
-      if (this.stopRequestedBy) {
-        try {
-          this.stopRequestedBy.followUp({ content: `✅ Batch processing has fully stopped, <@${this.stopRequestedBy.user.id}>.`, allowedMentions: { users: [this.stopRequestedBy.user.id] } });
-        } catch (e) {
-          console.error('Failed to notify user after stop:', e);
-        }
-        this.stopRequestedBy = null;
+      this.notifyStopComplete();
+      // If shutdown was requested via Ctrl+C, exit the process
+      if (this.shutdownRequested) {
+        console.log('Exiting process after graceful shutdown...');
+        process.exit(0);
       }
       return;
     }
@@ -334,6 +346,13 @@ class WikiScraperServer {
           } else {
             this.isRunning = false;
             console.log('Batch loop stopped (isRunning set to false)');
+            // Notify user after stats finish and we're fully stopped
+            this.notifyStopComplete();
+            // If shutdown was requested via Ctrl+C, exit the process
+            if (this.shutdownRequested) {
+              console.log('Exiting process after graceful shutdown...');
+              process.exit(0);
+            }
           }
         });
         return; // Prevent running next batch twice
@@ -346,6 +365,13 @@ class WikiScraperServer {
       } else {
         this.isRunning = false;
         console.log('Batch loop stopped (isRunning set to false)');
+        // Notify user immediately since no stats are queued
+        this.notifyStopComplete();
+        // If shutdown was requested via Ctrl+C, exit the process
+        if (this.shutdownRequested) {
+          console.log('Exiting process after graceful shutdown...');
+          process.exit(0);
+        }
       }
     });
 
@@ -358,6 +384,13 @@ class WikiScraperServer {
       if (this.shouldStop) {
         this.isRunning = false;
         console.log('Batch loop stopped due to error');
+        // Notify user after error stop
+        this.notifyStopComplete();
+        // If shutdown was requested via Ctrl+C, exit the process
+        if (this.shutdownRequested) {
+          console.log('Exiting process after graceful shutdown...');
+          process.exit(0);
+        }
       } else {
         console.log('Retrying batch after error...');
         setTimeout(() => {
@@ -388,13 +421,8 @@ class WikiScraperServer {
       console.log(`Stats process exited with code ${code}`);
       this.logStatsRunning = false;
       // If stopping was requested and not running batches, notify user
-      if (this.shouldStop && !this.isRunning && this.stopRequestedBy) {
-        try {
-          this.stopRequestedBy.followUp({ content: `✅ Batch processing has fully stopped, <@${this.stopRequestedBy.user.id}>.`, allowedMentions: { users: [this.stopRequestedBy.user.id] } });
-        } catch (e) {
-          console.error('Failed to notify user after stop:', e);
-        }
-        this.stopRequestedBy = null;
+      if (this.shouldStop && !this.isRunning) {
+        this.notifyStopComplete();
       }
       if (callback) callback();
     });
@@ -402,16 +430,27 @@ class WikiScraperServer {
     statsProcess.on('error', (error) => {
       console.error('Error running stats process:', error);
       this.logStatsRunning = false;
-      if (this.shouldStop && !this.isRunning && this.stopRequestedBy) {
-        try {
-          this.stopRequestedBy.followUp({ content: `✅ Batch processing has fully stopped, <@${this.stopRequestedBy.user.id}>.`, allowedMentions: { users: [this.stopRequestedBy.user.id] } });
-        } catch (e) {
-          console.error('Failed to notify user after stop:', e);
-        }
-        this.stopRequestedBy = null;
+      if (this.shouldStop && !this.isRunning) {
+        this.notifyStopComplete();
       }
       if (callback) callback();
     });
+  }
+
+  notifyStopComplete() {
+    if (this.stopRequestedUserId && this.stopRequestedChannelId) {
+      const channel = this.client.channels.cache.get(this.stopRequestedChannelId);
+      if (channel && channel.send) {
+        channel.send({
+          content: `✅ Batch processing has fully stopped, <@${this.stopRequestedUserId}>.`,
+          allowedMentions: { users: [this.stopRequestedUserId] }
+        }).catch(e => console.error('Failed to notify user after stop:', e));
+      } else {
+        console.error('Could not find channel to notify user after stop.');
+      }
+      this.stopRequestedUserId = null;
+      this.stopRequestedChannelId = null;
+    }
   }
 
   stopCurrentBatch() {
