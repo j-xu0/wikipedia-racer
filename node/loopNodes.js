@@ -518,8 +518,12 @@ function batchWriteToDb(results) {
   let newRowsInserted = 0;
 
   const uniqueOutlinks = new Set();
-  for (const ol of result.data.outlinks) {
-    uniqueOutlinks.add(ol);
+  for (const result of results) {
+    if (result.data && Array.isArray(result.data.outlinks)) {
+      for (const ol of result.data.outlinks) {
+        uniqueOutlinks.add(ol);
+      }
+    }
   }
 
   const transaction = db.transaction((batchResults, outlinks) => {
