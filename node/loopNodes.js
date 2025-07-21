@@ -18,13 +18,11 @@ db.pragma("auto_vacuum = 1;");
 
 // Create the table if it doesn't exist
 db.exec(`CREATE TABLE IF NOT EXISTS entries (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  url TEXT NOT NULL UNIQUE,
+  url TEXT PRIMARY KEY,
   title TEXT DEFAULT NULL,
   outlinks TEXT DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_entries_outlinks ON entries (outlinks);
-CREATE INDEX IF NOT EXISTS idx_entries_outlinks_url ON entries (outlinks, url);
 `);
 
 // const url = `https://wiki-map-api.jasonx.workers.dev/`;

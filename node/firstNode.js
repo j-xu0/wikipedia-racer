@@ -8,13 +8,11 @@ const db = new Database("entries_test.db");
 
 // Create the table if it doesn't exist
 db.exec(`CREATE TABLE IF NOT EXISTS entries (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  url TEXT NOT NULL UNIQUE,
+  url TEXT PRIMARY KEY,
   title TEXT DEFAULT NULL,
   outlinks TEXT DEFAULT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_entries_outlinks ON entries (outlinks);
-CREATE INDEX IF NOT EXISTS idx_entries_outlinks_url ON entries (outlinks, url);
 `);
 
 db.pragma(`journal_mode = WAL;`);
