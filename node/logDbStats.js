@@ -3,8 +3,7 @@
 
 const Database = require("better-sqlite3");
 const fs = require("fs");
-const { formatBytes } = require("./utils/formatBytes.js");
-const { formatTime } = require("./utils/timeFormatter.js");
+const { formatBytes, formatTime, commaFormatter } = require("./utils/numFormatters.js");
 const { sendWebhook, updateWebhook } = require("./utils/webhookManager.js");
 require("dotenv").config();
 

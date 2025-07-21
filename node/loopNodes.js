@@ -6,7 +6,7 @@ const https = require("https");
 // Use keep-alive agents for connection reuse
 const keepAliveHttpAgent = new http.Agent({ keepAlive: true });
 const keepAliveHttpsAgent = new https.Agent({ keepAlive: true });
-const { formatTime } = require("./utils/timeFormatter.js");
+const { formatTime } = require("./utils/numFormatters.js");
 const { sendWebhook, updateWebhook } = require("./utils/webhookManager.js");
 require('dotenv').config();
 
