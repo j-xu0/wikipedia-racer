@@ -164,12 +164,12 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "concurrency",
-          "value": `${CONCURRENCY_LEVEL}`,
+          "value": `${commaFormatter(CONCURRENCY_LEVEL)}`,
           "inline": true
         },
         {
           "name": "db batch size",
-          "value": `${DB_BATCH_SIZE}`,
+          "value": `${commaFormatter(DB_BATCH_SIZE)}`,
           "inline": true
         },
         {
@@ -273,12 +273,12 @@ process.on("SIGTERM", () => {
           },
           {
             "name": "concurrency",
-            "value": `${CONCURRENCY_LEVEL}`,
+            "value": `${commaFormatter(CONCURRENCY_LEVEL)}`,
             "inline": true
           },
           {
             "name": "db batch size",
-            "value": `${DB_BATCH_SIZE}`,
+            "value": `${commaFormatter(DB_BATCH_SIZE)}`,
             "inline": true
           },
           {
@@ -377,17 +377,17 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "concurrency",
-          "value": `${CONCURRENCY_LEVEL}`,
+          "value": `${commaFormatter(CONCURRENCY_LEVEL)}`,
           "inline": true
         },
         {
           "name": "db batch size",
-          "value": `${DB_BATCH_SIZE}`,
+          "value": `${commaFormatter(DB_BATCH_SIZE)}`,
           "inline": true
         },
         {
           "name": "entries written",
-          "value": `${validResults.length}`,
+          "value": `${commaFormatter(validResults.length)}`,
           "inline": true
         },
         {
@@ -477,22 +477,22 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "concurrency",
-          "value": `${CONCURRENCY_LEVEL}`,
+          "value": `${commaFormatter(CONCURRENCY_LEVEL)}`,
           "inline": true
         },
         {
           "name": "db batch size",
-          "value": `${DB_BATCH_SIZE}`,
+          "value": `${commaFormatter(DB_BATCH_SIZE)}`,
           "inline": true
         },
         {
           "name": "entries written",
-          "value": `${validResults.length}`,
+          "value": `${commaFormatter(validResults.length)}`,
           "inline": true
         },
         {
           "name": "new rows inserted",
-          "value": `${newRowsInserted}`,
+          "value": `${commaFormatter(newRowsInserted)}`,
           "inline": true
         },
         {

@@ -41,14 +41,14 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
 
   // Update Null rows
   const nullRows = db.prepare("SELECT COUNT(*) AS count FROM entries WHERE outlinks IS NULL").get().count;
-  embed.fields[0].value = `${nullRows}`;
+  embed.fields[0].value = `${commaFormatter(nullRows)}`;
   if (webhookMessageId) {
     await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
   }
 
   // Update Total rows
   const totalRows = db.prepare("SELECT COUNT(*) AS count FROM entries").get().count;
-  embed.fields[1].value = `${totalRows}`;
+  embed.fields[1].value = `${commaFormatter(totalRows)}`;
   if (webhookMessageId) {
     await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
   }
