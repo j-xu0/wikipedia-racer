@@ -516,18 +516,26 @@ process.on("SIGTERM", () => {
 
 function batchWriteToDb(results) {
   const updateStmt = db.prepare("UPDATE entries SET outlinks = ?, title = ? WHERE url = ?");
-  const insertStmt = db.prepare("INSERT OR IGNORE INTO entries (url) VALUES ($url)");
+  const insertStmt = db.prepare("INSERT OR IGNORE INTO entries (url) VALUES (?)");
   let newRowsInserted = 0;
-  const transaction = db.transaction((batchResults) => {
+
+  const uniqueOutlinks = new Set();
+  for (const ol of result.data.outlinks) {
+    uniqueOutlinks.add(ol);
+  }
+
+  const transaction = db.transaction((batchResults, outlinks) => {
     for (const result of batchResults) {
       updateStmt.run(JSON.stringify(result.data.outlinks), result.data.title, result.entry);
-      for (const ol of result.data.outlinks) {
-        const info = insertStmt.run({ url: ol });
-        if (info.changes > 0) newRowsInserted++;
-      }
     }
+
+    for (const ol of outlinks) {
+      const info = insertStmt.run(ol);
+      if (info.changes > 0) newRowsInserted++;
+    }
+
   });
-  transaction(results);
+  transaction(results, uniqueOutlinks);
   return newRowsInserted;
 }
 
