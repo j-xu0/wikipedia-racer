@@ -244,7 +244,15 @@ class WikiScraperServer {
     await interaction.deferReply();
 
     if (this.isRunning) {
-      await interaction.editReply('⚠️ Already running batches.');
+      if (this.shouldStop) {
+        console.log('Start command received while stop pending - cancelling stop request');
+        this.shouldStop = false;
+        this.stopRequestedUserId = null;
+        this.stopRequestedChannelId = null;
+        await interaction.editReply('▶️ Cancelled stop request, resuming continuous batch processing.');
+      } else {
+        await interaction.editReply('⚠️ Already running batches.');
+      }
     } else {
       this.shouldStop = false;
       this.startBatchLoop();
