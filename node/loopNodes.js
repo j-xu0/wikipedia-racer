@@ -148,7 +148,12 @@ process.on("SIGTERM", () => {
           "inline": true
         },
         {
-          "name": "db write time",
+          "name": "db update time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "db insert time",
           "value": "-",
           "inline": true
         },
@@ -267,7 +272,12 @@ process.on("SIGTERM", () => {
             "inline": true
           },
           {
-            "name": "db write time",
+            "name": "db update time",
+            "value": "-",
+            "inline": true
+          },
+          {
+            "name": "db insert time",
             "value": "-",
             "inline": true
           },
@@ -381,7 +391,12 @@ process.on("SIGTERM", () => {
           "inline": true
         },
         {
-          "name": "db write time",
+          "name": "db update time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "db insert time",
           "value": "-",
           "inline": true
         },
@@ -443,12 +458,16 @@ process.on("SIGTERM", () => {
 
     let newRowsInserted = 0;
     let failedOutlinkInserts = 0;
+    let dbUpdateTime = 0;
+    let dbInsertTime = 0;
     if (validResults.length > 0) {
       console.log(`Writing ${validResults.length} valid results to database...`);
       const writeResult = batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
-      // Destructure new rows inserted and failed outlink insert count
+      // Destructure new rows inserted, failed outlink insert count, and timing info
       newRowsInserted = writeResult.newRowsInserted;
       failedOutlinkInserts = writeResult.failedOutlinkInserts;
+      dbUpdateTime = writeResult.updateTime;
+      dbInsertTime = writeResult.insertTime;
     }
 
     const batchEnd = performance.now();
@@ -495,18 +514,18 @@ process.on("SIGTERM", () => {
           "inline": true
         },
         {
-          "name": "db write time",
-          "value": `${formatTime(batchEnd - dbWriteStart)} (${Math.round(batchEnd - dbWriteStart)}ms)`,
+          "name": "db update time",
+          "value": `${formatTime(dbUpdateTime)} (${Math.round(dbUpdateTime)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "db insert time",
+          "value": `${formatTime(dbInsertTime)} (${Math.round(dbInsertTime)}ms)`,
           "inline": true
         },
         {
           "name": "Total time",
           "value": `${formatTime(batchEnd - batchStart)} (${Math.round(batchEnd - batchStart)}ms)`,
-          "inline": true
-        },
-        {
-          "name": "** **",
-          "value": "** **",
           "inline": true
         },
         {
@@ -583,23 +602,32 @@ function batchWriteToDb(results) {
 
   // Calculate total unique outlinks before insertion attempts
   const totalOutlinks = uniqueOutlinks.size;
-  const transaction = db.transaction((batchResults, outlinks) => {
+  
+  const updateStart = performance.now();
+  const updateTransaction = db.transaction((batchResults) => {
     for (const result of batchResults) {
       updateStmt.run(JSON.stringify(result.data.outlinks), result.data.title, result.entry);
     }
-
+  });
+  updateTransaction(results);
+  const updateEnd = performance.now();
+  
+  const insertStart = performance.now();
+  const insertTransaction = db.transaction((outlinks) => {
     for (const ol of outlinks) {
       const info = insertStmt.run(ol);
       if (info.changes > 0) newRowsInserted++;
     }
-
   });
-  transaction(results, uniqueOutlinks);
+  insertTransaction(uniqueOutlinks);
+  const insertEnd = performance.now();
+  
   // Compute failed insertions: attempts minus successes
   const failedOutlinkInserts = totalOutlinks - newRowsInserted;
-  return { newRowsInserted, failedOutlinkInserts };
+  return { 
+    newRowsInserted, 
+    failedOutlinkInserts,
+    updateTime: updateEnd - updateStart,
+    insertTime: insertEnd - insertStart
+  };
 }
-
-
-// TODO: update entry -> url and add title
-//       clean out main_page
