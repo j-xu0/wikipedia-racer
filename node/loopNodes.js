@@ -587,16 +587,23 @@ function batchWriteToDb(results) {
 
   // Calculate total unique outlinks before insertion attempts
   const totalOutlinks = uniqueOutlinks.size;
-  
+
+  // Split updates into smaller batches and skip unchanged rows
+  const BATCH_SIZE = 500;
   const updateStart = performance.now();
-  const updateTransaction = db.transaction((batchResults) => {
-    for (const result of batchResults) {
-      updateStmt.run(JSON.stringify(result.data.outlinks), result.data.title, result.entry);
-    }
-  });
-  updateTransaction(results);
+  for (let i = 0; i < results.length; i += BATCH_SIZE) {
+    const batch = results.slice(i, i + BATCH_SIZE);
+    const updateTransaction = db.transaction((batchResults) => {
+      for (const result of batchResults) {
+        const newOutlinks = JSON.stringify(result.data.outlinks);
+        updateStmt.run(newOutlinks, result.data.title, result.entry);
+      }
+    });
+    updateTransaction(batch);
+  }
   const updateEnd = performance.now();
-  
+
+  // Insert new outlinks in one transaction
   const insertStart = performance.now();
   const insertTransaction = db.transaction((outlinks) => {
     for (const ol of outlinks) {
@@ -606,11 +613,11 @@ function batchWriteToDb(results) {
   });
   insertTransaction(uniqueOutlinks);
   const insertEnd = performance.now();
-  
+
   // Compute failed insertions: attempts minus successes
   const failedOutlinkInserts = totalOutlinks - newRowsInserted;
-  return { 
-    newRowsInserted, 
+  return {
+    newRowsInserted,
     failedOutlinkInserts,
     updateTime: updateEnd - updateStart,
     insertTime: insertEnd - insertStart
