@@ -1,5 +1,5 @@
 // logDbStats.js
-// Logs a Discord embed with null rows, total rows, and file size of the DB
+// Logs a Discord embed with selected stats (null rows, total rows, and/or file size) of the DB
 
 const Database = require("better-sqlite3");
 const fs = require("fs");
@@ -12,20 +12,53 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
   process.exit(1);
 }
 
+// Parse command line arguments
+function parseArgs() {
+  const args = process.argv.slice(2);
+  let statsToRun = ['null', 'total', 'filesize']; // Default to all
+  
+  const statsIndex = args.indexOf('--stats');
+  if (statsIndex !== -1 && statsIndex + 1 < args.length) {
+    const statsArg = args[statsIndex + 1];
+    statsToRun = statsArg.split(',').map(s => s.trim().toLowerCase());
+  }
+  
+  return {
+    includeNull: statsToRun.includes('null'),
+    includeTotal: statsToRun.includes('total'),
+    includeFilesize: statsToRun.includes('filesize')
+  };
+}
+
 (async () => {
+  const options = parseArgs();
+  console.log('Running stats with options:', options);
+  
   let webhookMessageId = null;
   const startedTime = new Date();
+  
+  // Build fields array based on selected options
+  let fields = [];
+  let fieldIndex = 0;
+  
+  if (options.includeNull) {
+    fields.push({ name: "Null rows", value: "-", inline: true });
+  }
+  if (options.includeTotal) {
+    fields.push({ name: "Total rows", value: "-", inline: true });
+  }
+  if (options.includeFilesize) {
+    fields.push({ name: "DB file size", value: "-", inline: true });
+  }
+  
+  // Always include run time
+  fields.push({ name: "Run time", value: "-", inline: false });
   
   // 1. Send initial embed
   let embed = {
     title: "DB Stats (Running...)",
     color: 16776960, // yellow
-    fields: [
-      { name: "Null rows", value: "-", inline: true },
-      { name: "Total rows", value: "-", inline: true },
-      { name: "DB file size", value: "-", inline: true },
-      { name: "Run time", value: "-", inline: true }
-    ],
+    fields: fields,
     timestamp: new Date().toISOString(),
     footer: {
       text: `Started: ${startedTime.toLocaleTimeString()} ET`
@@ -39,37 +72,48 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
   const db = new Database(dbFilePath);
   const startTime = performance.now();
 
-  // Update Null rows
-  const nullRows = db.prepare("SELECT COUNT(*) AS count FROM entries WHERE outlinks IS NULL").get().count;
-  embed.fields[0].value = `${commaFormatter(nullRows)}`;
-  if (webhookMessageId) {
-    await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
+  let currentFieldIndex = 0;
+
+  // Update Null rows if requested
+  if (options.includeNull) {
+    const nullRows = db.prepare("SELECT COUNT(*) AS count FROM entries WHERE outlinks IS NULL").get().count;
+    embed.fields[currentFieldIndex].value = `${commaFormatter(nullRows)}`;
+    if (webhookMessageId) {
+      await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
+    }
+    currentFieldIndex++;
   }
 
-  // Update Total rows
-  const totalRows = db.prepare("SELECT COUNT(*) AS count FROM entries").get().count;
-  embed.fields[1].value = `${commaFormatter(totalRows)}`;
-  if (webhookMessageId) {
-    await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
+  // Update Total rows if requested
+  if (options.includeTotal) {
+    const totalRows = db.prepare("SELECT COUNT(*) AS count FROM entries").get().count;
+    embed.fields[currentFieldIndex].value = `${commaFormatter(totalRows)}`;
+    if (webhookMessageId) {
+      await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
+    }
+    currentFieldIndex++;
   }
 
-  // Update DB file size
-  let dbSize = 0;
-  try {
-    dbSize = fs.statSync(dbFilePath).size;
-    embed.fields[2].value = `${formatBytes(dbSize)}`;
-  } catch {
-    embed.fields[2].value = "Error";
-  }
-  if (webhookMessageId) {
-    await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
+  // Update DB file size if requested
+  if (options.includeFilesize) {
+    let dbSize = 0;
+    try {
+      dbSize = fs.statSync(dbFilePath).size;
+      embed.fields[currentFieldIndex].value = `${formatBytes(dbSize)}`;
+    } catch {
+      embed.fields[currentFieldIndex].value = "Error";
+    }
+    if (webhookMessageId) {
+      await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, embed);
+    }
+    currentFieldIndex++;
   }
 
   db.close();
   const endTime = performance.now();
 
-  // Update Run time
-  embed.fields[3].value = `${formatTime(endTime - startTime)} (${Math.round(endTime - startTime)}ms)`;
+  // Update Run time (always the last field)
+  embed.fields[currentFieldIndex].value = `${formatTime(endTime - startTime)} (${Math.round(endTime - startTime)}ms)`;
   embed.title = "DB Stats";
   embed.color = 3447003;
   embed.timestamp = new Date().toISOString();

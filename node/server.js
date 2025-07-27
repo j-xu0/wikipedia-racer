@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, SlashCommandBuilder, Routes, EmbedBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, SlashCommandBuilder, Routes, EmbedBuilder, ModalBuilder, TextInputBuilder, ActionRowBuilder, TextInputStyle } = require('discord.js');
 const { REST } = require('@discordjs/rest');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -30,6 +30,7 @@ class WikiScraperServer {
     this.logStatsQueued = false;
     this.logStatsRunning = false;
     this.shouldStop = false;
+    this.queuedStatsOptions = ['null', 'total', 'filesize']; // Default to all stats
 
     // Track the user and channel who called /stop
     this.stopRequestedUserId = null;
@@ -48,55 +49,70 @@ class WikiScraperServer {
     });
 
     this.client.on('interactionCreate', async (interaction) => {
-      if (!interaction.isChatInputCommand()) return;
+      if (interaction.isChatInputCommand()) {
+        const { commandName } = interaction;
 
-      const { commandName } = interaction;
-
-      try {
-        switch (commandName) {
-          case 'queue-stats':
-            await this.handleStatsCommand(interaction);
-            break;
-          case 'cancel-stats':
-            await this.handleCancelStatsCommand(interaction);
-            break;
-          case 'stop':
-            await this.handleStopCommand(interaction);
-            break;
-          case 'start':
-            await this.handleStartCommand(interaction);
-            break;
-          case 'status':
-            await this.handleStatusCommand(interaction);
-            break;
-          default:
-            if (!interaction.replied && !interaction.deferred) {
-              await interaction.reply({ content: 'Unknown command!', flags: 64 }); // 64 is EPHEMERAL flag
-            }
-        }
-      } catch (error) {
-        console.error('Error handling slash command:', error);
-
-        // Handle specific Discord API errors
-        if (error.code === 10062) {
-          console.error('Interaction expired - command took too long to respond');
-          return;
-        }
-
-        if (error.code === 40060) {
-          console.error('Interaction already acknowledged');
-          return;
-        }
-
-        // Try to respond if we haven't already
         try {
-          if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({ content: 'An error occurred while processing your command.', flags: 64 }); // 64 is EPHEMERAL flag
-          } else if (interaction.deferred) {
-            await interaction.editReply({ content: 'An error occurred while processing your command.' });
+          switch (commandName) {
+            case 'queue-stats':
+              await this.handleStatsCommand(interaction);
+              break;
+            case 'cancel-stats':
+              await this.handleCancelStatsCommand(interaction);
+              break;
+            case 'stop':
+              await this.handleStopCommand(interaction);
+              break;
+            case 'start':
+              await this.handleStartCommand(interaction);
+              break;
+            case 'status':
+              await this.handleStatusCommand(interaction);
+              break;
+            default:
+              if (!interaction.replied && !interaction.deferred) {
+                await interaction.reply({ content: 'Unknown command!', flags: 64 }); // 64 is EPHEMERAL flag
+              }
           }
-        } catch (replyError) {
-          console.error('Failed to send error response:', replyError);
+        } catch (error) {
+          console.error('Error handling slash command:', error);
+
+          // Handle specific Discord API errors
+          if (error.code === 10062) {
+            console.error('Interaction expired - command took too long to respond');
+            return;
+          }
+
+          if (error.code === 40060) {
+            console.error('Interaction already acknowledged');
+            return;
+          }
+
+          // Try to respond if we haven't already
+          try {
+            if (!interaction.replied && !interaction.deferred) {
+              await interaction.reply({ content: 'An error occurred while processing your command.', flags: 64 }); // 64 is EPHEMERAL flag
+            } else if (interaction.deferred) {
+              await interaction.editReply({ content: 'An error occurred while processing your command.' });
+            }
+          } catch (replyError) {
+            console.error('Failed to send error response:', replyError);
+          }
+        }
+      } else if (interaction.isModalSubmit()) {
+        try {
+          if (interaction.customId === 'stats-modal') {
+            await this.handleStatsModalSubmit(interaction);
+          }
+        } catch (error) {
+          console.error('Error handling modal submit:', error);
+          try {
+            if (!interaction.replied && !interaction.deferred) {
+              await interaction.reply({ content: 'An error occurred while processing your request.', flags: 64 });
+            }
+          } catch (replyError) {
+            console.error('Failed to send error response:', replyError);
+          }
         }
       }
     });
@@ -181,24 +197,70 @@ class WikiScraperServer {
   async handleStatsCommand(interaction) {
     console.log(`Queue-stats command received from ${interaction.user.tag}`);
 
-    // Acknowledge the interaction immediately to prevent timeout
-    await interaction.deferReply();
-
     if (this.logStatsRunning) {
-      await interaction.editReply('⚠️ Stats already running. Please wait.');
+      await interaction.reply({ content: '⚠️ Stats already running. Please wait.', flags: 64 });
       return;
     }
 
-    if (this.isRunning) {
-      if (this.logStatsQueued) {
-        await interaction.editReply('⚠️ Stats already queued.');
-        return;
-      }
-      this.logStatsQueued = true;
-      await interaction.editReply('📊 Stats queued for after current batch.');
+    if (this.isRunning && this.logStatsQueued) {
+      await interaction.reply({ content: '⚠️ Stats already queued.', flags: 64 });
+      return;
+    }
+
+    // Create modal for selecting stats options
+    const modal = new ModalBuilder()
+      .setCustomId('stats-modal')
+      .setTitle('Select Database Stats to Run');
+
+    const statsOptions = new TextInputBuilder()
+      .setCustomId('stats-selection')
+      .setLabel('Select stats to run (separate with commas)')
+      .setStyle(TextInputStyle.Paragraph)
+      .setPlaceholder('Enter: null, total, filesize (or any combination)\nExample: null,total\nLeave empty for all stats')
+      .setRequired(false)
+      .setMaxLength(100);
+
+    const actionRow = new ActionRowBuilder().addComponents(statsOptions);
+    modal.addComponents(actionRow);
+
+    await interaction.showModal(modal);
+  }
+
+  async handleStatsModalSubmit(interaction) {
+    console.log(`Stats modal submitted by ${interaction.user.tag}`);
+    
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+
+    const statsSelection = interaction.fields.getTextInputValue('stats-selection').trim();
+    
+    // Parse the selection
+    let selectedStats = [];
+    if (statsSelection === '') {
+      // Empty means all stats
+      selectedStats = ['null', 'total', 'filesize'];
     } else {
-      await interaction.editReply('📊 Running stats now...');
-      this.runLogStats();
+      // Parse comma-separated values and normalize
+      selectedStats = statsSelection.toLowerCase()
+        .split(',')
+        .map(s => s.trim())
+        .filter(s => ['null', 'total', 'filesize'].includes(s));
+    }
+
+    if (selectedStats.length === 0) {
+      await interaction.editReply('⚠️ Invalid selection. Please use: null, total, filesize (separated by commas)');
+      return;
+    }
+
+    const statsText = selectedStats.join(', ');
+    
+    if (this.isRunning) {
+      this.logStatsQueued = true;
+      this.queuedStatsOptions = selectedStats; // Store the options for later
+      await interaction.editReply(`📊 Stats queued for after current batch: ${statsText}`);
+    } else {
+      await interaction.editReply(`📊 Running stats now: ${statsText}`);
+      this.runLogStats(null, selectedStats);
     }
   }
 
@@ -210,6 +272,7 @@ class WikiScraperServer {
 
     if (this.logStatsQueued) {
       this.logStatsQueued = false;
+      this.queuedStatsOptions = ['null', 'total', 'filesize']; // Reset to default
       await interaction.editReply('❌ Queued stats run has been cancelled.');
     } else if (this.logStatsRunning) {
       await interaction.editReply('⚠️ Cannot cancel stats that are currently running.');
@@ -345,6 +408,8 @@ class WikiScraperServer {
       if (this.logStatsQueued) {
         console.log('Running queued stats command...');
         this.logStatsQueued = false;
+        const statsOptions = this.queuedStatsOptions;
+        this.queuedStatsOptions = ['null', 'total', 'filesize']; // Reset to default
         // Wait for stats to finish before starting next batch
         this.runLogStats(() => {
           if (!this.shouldStop) {
@@ -362,7 +427,7 @@ class WikiScraperServer {
               process.exit(0);
             }
           }
-        });
+        }, statsOptions);
         return; // Prevent running next batch twice
       }
 
@@ -408,12 +473,16 @@ class WikiScraperServer {
     });
   }
 
-  runLogStats(callback) {
-    console.log('Running logDbStats.js...');
+  runLogStats(callback, statsOptions = ['null', 'total', 'filesize']) {
+    console.log(`Running logDbStats.js with options: ${statsOptions.join(', ')}...`);
     this.logStatsRunning = true;
 
     const logStatsPath = path.join(__dirname, 'logDbStats.js');
-    const statsProcess = spawn('node', [logStatsPath], {
+    
+    // Pass stats options as command line arguments
+    const args = [logStatsPath, '--stats', statsOptions.join(',')];
+    
+    const statsProcess = spawn('node', args, {
       stdio: 'pipe'
     });
 
