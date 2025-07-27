@@ -163,11 +163,6 @@ process.on("SIGTERM", () => {
           "inline": true
         },
         {
-          "name": "** **",
-          "value": "** **",
-          "inline": true
-        },
-        {
           "name": "concurrency",
           "value": `${commaFormatter(CONCURRENCY_LEVEL)}`,
           "inline": true
@@ -403,11 +398,6 @@ process.on("SIGTERM", () => {
         {
           "name": "Total time",
           "value": "-",
-          "inline": true
-        },
-        {
-          "name": "** **",
-          "value": "** **",
           "inline": true
         },
         {
