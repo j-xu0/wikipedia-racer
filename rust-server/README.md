@@ -126,15 +126,20 @@ curl "http://localhost:3000/title?page=Rust_(programming_language)"
 The Rust implementation provides excellent performance characteristics that should exceed Node.js performance:
 
 ### Key Optimizations:
-- **HTTP/2 with prior knowledge** - Faster connection establishment
-- **Connection pooling** - Reuses connections for better latency
+- **HTTP/2 with optimized connection pooling** - Reuses connections efficiently
+- **Semaphore-controlled concurrency** - Limits concurrent requests to prevent file descriptor exhaustion
 - **TCP optimizations** - No-delay and keep-alive for faster networking
 - **Faster hashing** - AHash instead of default hasher for ~2x speed
 - **Pre-allocated collections** - Reduces memory allocations
-- **SIMD JSON parsing** - Hardware-accelerated JSON processing
 - **Efficient string operations** - Minimized allocations and copies
 - **Zero-cost abstractions** - Rust's compile-time optimizations
-- **Concurrent request handling** - Tokio's async runtime efficiency
+- **Concurrent request handling** - Tokio's async runtime with controlled parallelism
+
+### Concurrency Management:
+- **100 concurrent HTTP requests** - Balanced between performance and resource usage
+- **10 idle connections per host** - Efficient connection reuse
+- **Graceful degradation** - Returns 503 Service Unavailable when overloaded
+- **Detailed error logging** - Helps diagnose performance issues
 
 ### Expected Performance Benefits:
 - **Lower latency** - Compiled code vs interpreted JavaScript

@@ -6,15 +6,19 @@ use axum::{
     Router,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::Instant;
 use scraper::{Html, Selector};
 use tower_http::cors::CorsLayer;
 use ahash::AHashSet;
+use tokio::sync::Semaphore;
 
 #[derive(Clone)]
 struct AppState {
     client: reqwest::Client,
     link_selector: Selector,
+    // Semaphore to limit concurrent HTTP requests to prevent file descriptor exhaustion
+    request_semaphore: Arc<Semaphore>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -81,13 +85,25 @@ async fn get_links(
         urlencoding::encode(&params.page)
     );
     
+    // Acquire semaphore permit to limit concurrent requests
+    let _permit = state.request_semaphore.acquire().await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Failed to acquire request permit".to_string()))?;
+    
     let response = state.client
         .get(&url)
         .send()
         .await
         .map_err(|e| {
+            let error_msg = e.to_string();
             eprintln!("[get_links] HTTP request failed for page '{}': {}", params.page, e);
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
+            
+            // Special handling for "too many open files" error
+            if error_msg.contains("Too many open files") || error_msg.contains("os error 24") {
+                eprintln!("[get_links] WARNING: System has reached file descriptor limit. Consider reducing concurrent requests or increasing ulimit.");
+                (StatusCode::SERVICE_UNAVAILABLE, "Server temporarily overloaded. Please try again later.".to_string())
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
+            }
         })?;
 
     // Check if response is successful
@@ -176,13 +192,25 @@ async fn get_title(
         urlencoding::encode(&params.page)
     );
     
+    // Acquire semaphore permit to limit concurrent requests
+    let _permit = state.request_semaphore.acquire().await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Failed to acquire request permit".to_string()))?;
+    
     let response = state.client
         .get(&url)
         .send()
         .await
         .map_err(|e| {
+            let error_msg = e.to_string();
             eprintln!("[get_title] HTTP request failed for page '{}': {}", params.page, e);
-            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
+            
+            // Special handling for "too many open files" error
+            if error_msg.contains("Too many open files") || error_msg.contains("os error 24") {
+                eprintln!("[get_title] WARNING: System has reached file descriptor limit. Consider reducing concurrent requests or increasing ulimit.");
+                (StatusCode::SERVICE_UNAVAILABLE, "Server temporarily overloaded. Please try again later.".to_string())
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
+            }
         })?;
 
     // Check if response is successful
@@ -226,12 +254,12 @@ async fn get_title(
 
 #[tokio::main]
 async fn main() {
-    // Create optimized HTTP client with maximum performance settings
+    // Create optimized HTTP client with better connection management for high concurrency
     let client = reqwest::Client::builder()
-        .pool_max_idle_per_host(20)
-        .pool_idle_timeout(std::time::Duration::from_secs(60))
-        .timeout(std::time::Duration::from_secs(15))
-        .tcp_keepalive(std::time::Duration::from_secs(30))
+        .pool_max_idle_per_host(10)  // Allow more idle connections per host
+        .pool_idle_timeout(std::time::Duration::from_secs(90))  // Keep connections alive longer
+        .timeout(std::time::Duration::from_secs(15))  // Reasonable timeout
+        .tcp_keepalive(std::time::Duration::from_secs(75))
         .tcp_nodelay(true)
         .build()
         .expect("Failed to create HTTP client");
@@ -239,9 +267,14 @@ async fn main() {
     // Pre-compile CSS selector for better performance
     let link_selector = Selector::parse("a[href]").expect("Failed to parse CSS selector");
 
+    // Create semaphore to limit concurrent HTTP requests (prevents "too many open files")
+    // Allow up to 100 concurrent requests to Wikipedia API
+    let request_semaphore = Arc::new(Semaphore::new(100));
+
     let state = AppState {
         client,
         link_selector,
+        request_semaphore,
     };
 
     // Create the router with shared state
