@@ -10,6 +10,8 @@ use std::collections::HashSet;
 use std::time::Instant;
 use scraper::{Html, Selector};
 use tower_http::cors::CorsLayer;
+use ahash::AHashSet;
+use smallvec::SmallVec;
 
 #[derive(Clone)]
 struct AppState {
@@ -112,13 +114,22 @@ async fn get_links(
     // Parse HTML and extract links using pre-compiled selector
     let html = Html::parse_document(&wiki_response.parse.text);
     
-    let mut links_set = HashSet::with_capacity(512); // Pre-allocate capacity
+    // Use faster hash set with pre-allocated capacity
+    let mut links_set = AHashSet::with_capacity(1024);
+    
+    // Pre-allocate string buffer for link processing
+    let mut link_buffer = String::with_capacity(256);
     
     for element in html.select(&state.link_selector) {
         if let Some(href) = element.value().attr("href") {
-            if href.starts_with("/wiki/") && !href.contains(':') && !href.contains('#') {
-                let link = &href[6..]; // More efficient than trim_start_matches
-                links_set.insert(link.to_string());
+            if href.len() > 6 
+                && href.as_bytes().starts_with(b"/wiki/") 
+                && !href.contains(':') 
+                && !href.contains('#') 
+            {
+                link_buffer.clear();
+                link_buffer.push_str(&href[6..]);
+                links_set.insert(link_buffer.clone());
             }
         }
     }
@@ -189,11 +200,16 @@ async fn get_title(
 
 #[tokio::main]
 async fn main() {
-    // Create optimized HTTP client with connection pooling and keep-alive
+    // Create optimized HTTP client with maximum performance settings
     let client = reqwest::Client::builder()
-        .pool_max_idle_per_host(10)
-        .pool_idle_timeout(std::time::Duration::from_secs(30))
-        .timeout(std::time::Duration::from_secs(10))
+        .pool_max_idle_per_host(20)
+        .pool_idle_timeout(std::time::Duration::from_secs(60))
+        .timeout(std::time::Duration::from_secs(15))
+        .http2_prior_knowledge()
+        .http2_keep_alive_interval(std::time::Duration::from_secs(10))
+        .tcp_keepalive(std::time::Duration::from_secs(30))
+        .tcp_nodelay(true)
+        .use_rustls_tls()
         .build()
         .expect("Failed to create HTTP client");
 

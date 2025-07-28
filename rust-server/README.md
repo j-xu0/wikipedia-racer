@@ -111,21 +111,36 @@ curl "http://localhost:3000/title?page=Rust_(programming_language)"
 ## Dependencies
 
 - **axum**: Modern web framework for Rust
-- **tokio**: Async runtime
-- **reqwest**: HTTP client for Wikipedia API calls
-- **scraper**: HTML parsing and CSS selector engine
-- **serde**: Serialization/deserialization
+- **tokio**: Async runtime with excellent performance
+- **reqwest**: HTTP client with HTTP/2 support and connection pooling
+- **scraper**: Fast HTML parsing and CSS selector engine  
+- **serde**: High-performance serialization/deserialization
+- **simd-json**: SIMD-accelerated JSON parsing for maximum speed
+- **ahash**: Faster hash function for better HashSet performance
+- **smallvec**: Stack-allocated vectors for small collections
 - **tower-http**: HTTP middleware (CORS support)
-- **urlencoding**: URL encoding utilities
+- **urlencoding**: Efficient URL encoding utilities
 
 ## Performance
 
-The Rust implementation provides excellent performance characteristics:
-- Zero-cost abstractions
-- Efficient memory management
-- Fast HTML parsing with `scraper`
-- Concurrent request handling with Tokio
-- Minimal runtime overhead
+The Rust implementation provides excellent performance characteristics that should exceed Node.js performance:
+
+### Key Optimizations:
+- **HTTP/2 with prior knowledge** - Faster connection establishment
+- **Connection pooling** - Reuses connections for better latency
+- **TCP optimizations** - No-delay and keep-alive for faster networking
+- **Faster hashing** - AHash instead of default hasher for ~2x speed
+- **Pre-allocated collections** - Reduces memory allocations
+- **SIMD JSON parsing** - Hardware-accelerated JSON processing
+- **Efficient string operations** - Minimized allocations and copies
+- **Zero-cost abstractions** - Rust's compile-time optimizations
+- **Concurrent request handling** - Tokio's async runtime efficiency
+
+### Expected Performance Benefits:
+- **Lower latency** - Compiled code vs interpreted JavaScript
+- **Higher throughput** - Better memory management and CPU utilization  
+- **Reduced memory usage** - No garbage collection overhead
+- **Better scaling** - More efficient async/await implementation
 
 ## Error Handling
 

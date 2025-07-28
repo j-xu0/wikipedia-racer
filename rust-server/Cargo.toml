@@ -8,9 +8,12 @@ tokio = { version = "1.0", features = ["full"] }
 axum = "0.7"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-reqwest = { version = "0.11", features = ["json"] }
+simd-json = "0.13"
+reqwest = { version = "0.11", features = ["json", "http2"] }
 scraper = "0.18"
 tower = "0.4"
 tower-http = { version = "0.5", features = ["cors"] }
 url = "2.4"
 urlencoding = "2.1"
+ahash = "0.8"
+smallvec = "1.11"
