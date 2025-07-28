@@ -75,7 +75,7 @@ async fn get_links(
         return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
     }
 
-    // Fetch Wikipedia page data
+    // Fetch Wikipedia page data for links extraction
     let url = format!(
         "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
         urlencoding::encode(&params.page)
@@ -85,20 +85,29 @@ async fn get_links(
         .get(&url)
         .send()
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e)))?;
+        .map_err(|e| {
+            eprintln!("[get_links] HTTP request failed for page '{}': {}", params.page, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
+        })?;
 
     // Check if response is successful
     if !response.status().is_success() {
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, "Failed to fetch Wikipedia data".to_string()));
+        let status = response.status();
+        eprintln!("[get_links] Wikipedia API returned {} for page '{}'", status, params.page);
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error: {}", status)));
     }
 
     let response_text = response
         .text()
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e)))?;
+        .map_err(|e| {
+            eprintln!("[get_links] Failed to read response text for page '{}': {}", params.page, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e))
+        })?;
 
     // Try to parse as error first
     if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
+        eprintln!("[get_links] Wikipedia API error for page '{}': {} - {}", params.page, error_response.error.code, error_response.error.info);
         if error_response.error.code == "missingtitle" {
             return Err((StatusCode::NOT_FOUND, response_text));
         }
@@ -107,7 +116,12 @@ async fn get_links(
 
     // Parse as successful response
     let wiki_response: WikiApiResponse = serde_json::from_str(&response_text)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e)))?;
+        .map_err(|e| {
+            eprintln!("[get_links] Failed to parse Wikipedia response for page '{}': {}", params.page, e);
+            eprintln!("[get_links] Response text (first 500 chars): {}", 
+                if response_text.len() > 500 { &response_text[..500] } else { &response_text });
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e))
+        })?;
 
     // Parse HTML and extract links using pre-compiled selector
     let html = Html::parse_document(&wiki_response.parse.text);
@@ -156,7 +170,7 @@ async fn get_title(
         return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
     }
 
-    // Fetch Wikipedia page data
+    // Fetch Wikipedia page data for title extraction
     let url = format!(
         "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
         urlencoding::encode(&params.page)
@@ -166,20 +180,29 @@ async fn get_title(
         .get(&url)
         .send()
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e)))?;
+        .map_err(|e| {
+            eprintln!("[get_title] HTTP request failed for page '{}': {}", params.page, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
+        })?;
 
     // Check if response is successful
     if !response.status().is_success() {
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, "Failed to fetch Wikipedia data".to_string()));
+        let status = response.status();
+        eprintln!("[get_title] Wikipedia API returned {} for page '{}'", status, params.page);
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error: {}", status)));
     }
 
     let response_text = response
         .text()
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e)))?;
+        .map_err(|e| {
+            eprintln!("[get_title] Failed to read response text for page '{}': {}", params.page, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e))
+        })?;
 
     // Try to parse as error first
     if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
+        eprintln!("[get_title] Wikipedia API error for page '{}': {} - {}", params.page, error_response.error.code, error_response.error.info);
         if error_response.error.code == "missingtitle" {
             return Err((StatusCode::NOT_FOUND, response_text));
         }
@@ -188,7 +211,12 @@ async fn get_title(
 
     // Parse as successful response
     let wiki_response: WikiApiResponse = serde_json::from_str(&response_text)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e)))?;
+        .map_err(|e| {
+            eprintln!("[get_title] Failed to parse Wikipedia response for page '{}': {}", params.page, e);
+            eprintln!("[get_title] Response text (first 500 chars): {}", 
+                if response_text.len() > 500 { &response_text[..500] } else { &response_text });
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e))
+        })?;
 
     Ok(Json(TitleResponse {
         title: wiki_response.parse.title,
