@@ -97,10 +97,16 @@ async fn get_links(
             let error_msg = e.to_string();
             eprintln!("[get_links] HTTP request failed for page '{}': {}", params.page, e);
             
-            // Special handling for "too many open files" error
+            // Special handling for different error types
             if error_msg.contains("Too many open files") || error_msg.contains("os error 24") {
                 eprintln!("[get_links] WARNING: System has reached file descriptor limit. Consider reducing concurrent requests or increasing ulimit.");
                 (StatusCode::SERVICE_UNAVAILABLE, "Server temporarily overloaded. Please try again later.".to_string())
+            } else if error_msg.contains("dns error") || error_msg.contains("os error 22") {
+                eprintln!("[get_links] WARNING: DNS resolution failed. This might be a temporary network issue.");
+                (StatusCode::BAD_GATEWAY, "DNS resolution failed. Please try again later.".to_string())
+            } else if error_msg.contains("timeout") {
+                eprintln!("[get_links] WARNING: Request timed out.");
+                (StatusCode::GATEWAY_TIMEOUT, "Request timed out. Please try again.".to_string())
             } else {
                 (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
             }
@@ -204,10 +210,16 @@ async fn get_title(
             let error_msg = e.to_string();
             eprintln!("[get_title] HTTP request failed for page '{}': {}", params.page, e);
             
-            // Special handling for "too many open files" error
+            // Special handling for different error types
             if error_msg.contains("Too many open files") || error_msg.contains("os error 24") {
                 eprintln!("[get_title] WARNING: System has reached file descriptor limit. Consider reducing concurrent requests or increasing ulimit.");
                 (StatusCode::SERVICE_UNAVAILABLE, "Server temporarily overloaded. Please try again later.".to_string())
+            } else if error_msg.contains("dns error") || error_msg.contains("os error 22") {
+                eprintln!("[get_title] WARNING: DNS resolution failed. This might be a temporary network issue.");
+                (StatusCode::BAD_GATEWAY, "DNS resolution failed. Please try again later.".to_string())
+            } else if error_msg.contains("timeout") {
+                eprintln!("[get_title] WARNING: Request timed out.");
+                (StatusCode::GATEWAY_TIMEOUT, "Request timed out. Please try again.".to_string())
             } else {
                 (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
             }
