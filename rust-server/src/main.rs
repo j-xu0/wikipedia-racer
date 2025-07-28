@@ -11,7 +11,6 @@ use std::time::Instant;
 use scraper::{Html, Selector};
 use tower_http::cors::CorsLayer;
 use ahash::AHashSet;
-use smallvec::SmallVec;
 
 #[derive(Clone)]
 struct AppState {
@@ -205,11 +204,8 @@ async fn main() {
         .pool_max_idle_per_host(20)
         .pool_idle_timeout(std::time::Duration::from_secs(60))
         .timeout(std::time::Duration::from_secs(15))
-        .http2_prior_knowledge()
-        .http2_keep_alive_interval(std::time::Duration::from_secs(10))
         .tcp_keepalive(std::time::Duration::from_secs(30))
         .tcp_nodelay(true)
-        .use_rustls_tls()
         .build()
         .expect("Failed to create HTTP client");
 
