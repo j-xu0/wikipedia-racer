@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, SlashCommandBuilder, Routes, EmbedBuilder, ModalBuilder, TextInputBuilder, ActionRowBuilder, TextInputStyle } = require('discord.js');
+const { Client, GatewayIntentBits, SlashCommandBuilder, Routes, EmbedBuilder } = require('discord.js');
 const { REST } = require('@discordjs/rest');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -99,21 +99,6 @@ class WikiScraperServer {
             console.error('Failed to send error response:', replyError);
           }
         }
-      } else if (interaction.isModalSubmit()) {
-        try {
-          if (interaction.customId === 'stats-modal') {
-            await this.handleStatsModalSubmit(interaction);
-          }
-        } catch (error) {
-          console.error('Error handling modal submit:', error);
-          try {
-            if (!interaction.replied && !interaction.deferred) {
-              await interaction.reply({ content: 'An error occurred while processing your request.', flags: 64 });
-            }
-          } catch (replyError) {
-            console.error('Failed to send error response:', replyError);
-          }
-        }
       }
     });
 
@@ -126,7 +111,21 @@ class WikiScraperServer {
     const commands = [
       new SlashCommandBuilder()
         .setName('queue-stats')
-        .setDescription('Queue a database stats run (will execute after current batch finishes)'),
+        .setDescription('Queue a database stats run (will execute after current batch finishes)')
+        .addStringOption(option =>
+          option.setName('type')
+            .setDescription('Which stats to run')
+            .setRequired(false)
+            .addChoices(
+              { name: 'All stats (null, total, filesize)', value: 'all' },
+              { name: 'Null entries only', value: 'null' },
+              { name: 'Total entries only', value: 'total' },
+              { name: 'File size only', value: 'filesize' },
+              { name: 'Null + Total', value: 'null,total' },
+              { name: 'Null + File size', value: 'null,filesize' },
+              { name: 'Total + File size', value: 'total,filesize' }
+            )
+        ),
       new SlashCommandBuilder()
         .setName('cancel-stats')
         .setDescription('Cancel a queued stats run'),
@@ -197,59 +196,48 @@ class WikiScraperServer {
   async handleStatsCommand(interaction) {
     console.log(`Queue-stats command received from ${interaction.user.tag}`);
 
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+
     if (this.logStatsRunning) {
-      await interaction.reply({ content: '⚠️ Stats already running. Please wait.', flags: 64 });
+      await interaction.editReply('⚠️ Stats already running. Please wait.');
       return;
     }
 
     if (this.isRunning && this.logStatsQueued) {
-      await interaction.reply({ content: '⚠️ Stats already queued.', flags: 64 });
+      await interaction.editReply('⚠️ Stats already queued.');
       return;
     }
 
-    // Create modal for selecting stats options
-    const modal = new ModalBuilder()
-      .setCustomId('stats-modal')
-      .setTitle('Select Database Stats to Run');
-
-    const statsOptions = new TextInputBuilder()
-      .setCustomId('stats-selection')
-      .setLabel('Select stats to run (separate with commas)')
-      .setStyle(TextInputStyle.Paragraph)
-      .setPlaceholder('Enter: null, total, filesize (or any combination)\nExample: null,total\nLeave empty for all stats')
-      .setRequired(false)
-      .setMaxLength(100);
-
-    const actionRow = new ActionRowBuilder().addComponents(statsOptions);
-    modal.addComponents(actionRow);
-
-    await interaction.showModal(modal);
-  }
-
-  async handleStatsModalSubmit(interaction) {
-    console.log(`Stats modal submitted by ${interaction.user.tag}`);
+    // Get the stats type option from the command
+    const statsType = interaction.options.getString('type') || 'all';
     
-    // Acknowledge the interaction immediately to prevent timeout
-    await interaction.deferReply();
-
-    const statsSelection = interaction.fields.getTextInputValue('stats-selection').trim();
-    
-    // Parse the selection
+    // Parse the selection based on the choice
     let selectedStats = [];
-    if (statsSelection === '') {
-      // Empty means all stats
-      selectedStats = ['null', 'total', 'filesize'];
-    } else {
-      // Parse comma-separated values and normalize
-      selectedStats = statsSelection.toLowerCase()
-        .split(',')
-        .map(s => s.trim())
-        .filter(s => ['null', 'total', 'filesize'].includes(s));
-    }
-
-    if (selectedStats.length === 0) {
-      await interaction.editReply('⚠️ Invalid selection. Please use: null, total, filesize (separated by commas)');
-      return;
+    switch (statsType) {
+      case 'all':
+        selectedStats = ['null', 'total', 'filesize'];
+        break;
+      case 'null':
+        selectedStats = ['null'];
+        break;
+      case 'total':
+        selectedStats = ['total'];
+        break;
+      case 'filesize':
+        selectedStats = ['filesize'];
+        break;
+      case 'null,total':
+        selectedStats = ['null', 'total'];
+        break;
+      case 'null,filesize':
+        selectedStats = ['null', 'filesize'];
+        break;
+      case 'total,filesize':
+        selectedStats = ['total', 'filesize'];
+        break;
+      default:
+        selectedStats = ['null', 'total', 'filesize'];
     }
 
     const statsText = selectedStats.join(', ');

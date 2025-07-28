@@ -16,7 +16,21 @@ if (!process.env.DISCORD_APPLICATION_ID) {
 const commands = [
   new SlashCommandBuilder()
     .setName('queue-stats')
-    .setDescription('Queue a database stats run (will execute after current batch finishes)'),
+    .setDescription('Queue a database stats run (will execute after current batch finishes)')
+    .addStringOption(option =>
+      option.setName('type')
+        .setDescription('Which stats to run')
+        .setRequired(false)
+        .addChoices(
+          { name: 'All stats (null, total, filesize)', value: 'all' },
+          { name: 'Null entries only', value: 'null' },
+          { name: 'Total entries only', value: 'total' },
+          { name: 'File size only', value: 'filesize' },
+          { name: 'Null + Total', value: 'null,total' },
+          { name: 'Null + File size', value: 'null,filesize' },
+          { name: 'Total + File size', value: 'total,filesize' }
+        )
+    ),
   new SlashCommandBuilder()
     .setName('cancel-stats')
     .setDescription('Cancel a queued stats run'),
