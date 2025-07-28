@@ -1,0 +1,205 @@
+use axum::{
+    extract::Query,
+    http::StatusCode,
+    response::Json,
+    routing::get,
+    Router,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+use scraper::{Html, Selector};
+use tower_http::cors::CorsLayer;
+
+#[derive(Debug, Deserialize)]
+struct PageQuery {
+    page: String,
+}
+
+#[derive(Debug, Serialize)]
+struct WikiResponse {
+    title: String,
+    redirects: Vec<WikiRedirect>,
+    outlinks: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct TitleResponse {
+    title: String,
+    redirects: Vec<WikiRedirect>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct WikiRedirect {
+    from: String,
+    to: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct WikiApiResponse {
+    parse: WikiParseData,
+}
+
+#[derive(Debug, Deserialize)]
+struct WikiParseData {
+    title: String,
+    text: String,
+    redirects: Option<Vec<WikiRedirect>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct WikiError {
+    error: WikiErrorDetails,
+}
+
+#[derive(Debug, Deserialize)]
+struct WikiErrorDetails {
+    code: String,
+    info: String,
+}
+
+async fn get_links(Query(params): Query<PageQuery>) -> Result<Json<WikiResponse>, (StatusCode, String)> {
+    let total_start = Instant::now();
+    
+    if params.page.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
+    }
+
+    let fetch_start = Instant::now();
+    
+    // Fetch Wikipedia page data
+    let url = format!(
+        "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
+        urlencoding::encode(&params.page)
+    );
+    
+    let client = reqwest::Client::new();
+    let response = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e)))?;
+
+    let fetch_end = Instant::now();
+
+    // Check if response is successful
+    if !response.status().is_success() {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "Failed to fetch Wikipedia data".to_string()));
+    }
+
+    let response_text = response
+        .text()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e)))?;
+
+    // Try to parse as error first
+    if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
+        if error_response.error.code == "missingtitle" {
+            return Err((StatusCode::NOT_FOUND, response_text));
+        }
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, response_text));
+    }
+
+    // Parse as successful response
+    let wiki_response: WikiApiResponse = serde_json::from_str(&response_text)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e)))?;
+
+    let parse_start = Instant::now();
+    
+    // Parse HTML and extract links
+    let html = Html::parse_document(&wiki_response.parse.text);
+    let link_selector = Selector::parse("a[href]").unwrap();
+    
+    let mut links_set = HashSet::new();
+    
+    for element in html.select(&link_selector) {
+        if let Some(href) = element.value().attr("href") {
+            if href.starts_with("/wiki/") && !href.contains(':') && !href.contains('#') {
+                let link = href.trim_start_matches("/wiki/");
+                links_set.insert(link.to_string());
+            }
+        }
+    }
+    
+    let parse_end = Instant::now();
+    let total_end = Instant::now();
+    
+    println!(
+        "tTotal: {}ms | count: {} | page: {}",
+        total_end.duration_since(total_start).as_millis(),
+        links_set.len(),
+        params.page
+    );
+
+    Ok(Json(WikiResponse {
+        title: wiki_response.parse.title,
+        redirects: wiki_response.parse.redirects.unwrap_or_default(),
+        outlinks: links_set.into_iter().collect(),
+    }))
+}
+
+async fn get_title(Query(params): Query<PageQuery>) -> Result<Json<TitleResponse>, (StatusCode, String)> {
+    if params.page.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
+    }
+
+    // Fetch Wikipedia page data
+    let url = format!(
+        "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
+        urlencoding::encode(&params.page)
+    );
+    
+    let client = reqwest::Client::new();
+    let response = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e)))?;
+
+    // Check if response is successful
+    if !response.status().is_success() {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, "Failed to fetch Wikipedia data".to_string()));
+    }
+
+    let response_text = response
+        .text()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e)))?;
+
+    // Try to parse as error first
+    if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
+        if error_response.error.code == "missingtitle" {
+            return Err((StatusCode::NOT_FOUND, response_text));
+        }
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, response_text));
+    }
+
+    // Parse as successful response
+    let wiki_response: WikiApiResponse = serde_json::from_str(&response_text)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e)))?;
+
+    Ok(Json(TitleResponse {
+        title: wiki_response.parse.title,
+        redirects: wiki_response.parse.redirects.unwrap_or_default(),
+    }))
+}
+
+#[tokio::main]
+async fn main() {
+    // Create the router
+    let app = Router::new()
+        .route("/", get(get_links))
+        .route("/title", get(get_title))
+        .layer(CorsLayer::permissive());
+
+    // Start the server
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000")
+        .await
+        .unwrap();
+    
+    println!("Server running on http://localhost:3000");
+    
+    axum::serve(listener, app)
+        .await
+        .unwrap();
+}
