@@ -574,20 +574,7 @@ process.on("SIGTERM", () => {
 function batchWriteToDb(results) {
   const updateStmt = db.prepare("UPDATE entries SET outlinks = ?, title = ? WHERE url = ?");
   const insertStmt = db.prepare("INSERT OR IGNORE INTO entries (url) VALUES (?)");
-  let newRowsInserted = 0;
-
-  const uniqueOutlinks = new Set();
-  for (const result of results) {
-    if (result.data && Array.isArray(result.data.outlinks)) {
-      for (const ol of result.data.outlinks) {
-        uniqueOutlinks.add(ol);
-      }
-    }
-  }
-
-  // Calculate total unique outlinks before insertion attempts
-  const totalOutlinks = uniqueOutlinks.size;
-
+  
   // Split updates into smaller batches and skip unchanged rows
   const BATCH_SIZE = 500;
   const updateStart = performance.now();
@@ -602,6 +589,17 @@ function batchWriteToDb(results) {
     updateTransaction(batch);
   }
   const updateEnd = performance.now();
+  
+  const uniqueOutlinks = new Set();
+  for (const result of results) {
+    if (result.data && Array.isArray(result.data.outlinks)) {
+      for (const ol of result.data.outlinks) {
+        uniqueOutlinks.add(ol);
+      }
+    }
+  }
+  let newRowsInserted = 0;
+  const totalOutlinks = uniqueOutlinks.size;
 
   // Insert new outlinks in one transaction
   const insertStart = performance.now();
