@@ -6,7 +6,7 @@ use axum::{
     Router,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::Instant;
 use scraper::{Html, Selector};
 use tower_http::cors::CorsLayer;
@@ -55,6 +55,7 @@ struct WikiError {
 #[derive(Debug, Deserialize)]
 struct WikiErrorDetails {
     code: String,
+    #[allow(dead_code)]
     info: String,
 }
 
@@ -65,8 +66,6 @@ async fn get_links(Query(params): Query<PageQuery>) -> Result<Json<WikiResponse>
         return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
     }
 
-    let fetch_start = Instant::now();
-    
     // Fetch Wikipedia page data
     let url = format!(
         "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
@@ -79,8 +78,6 @@ async fn get_links(Query(params): Query<PageQuery>) -> Result<Json<WikiResponse>
         .send()
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e)))?;
-
-    let fetch_end = Instant::now();
 
     // Check if response is successful
     if !response.status().is_success() {
@@ -104,8 +101,6 @@ async fn get_links(Query(params): Query<PageQuery>) -> Result<Json<WikiResponse>
     let wiki_response: WikiApiResponse = serde_json::from_str(&response_text)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e)))?;
 
-    let parse_start = Instant::now();
-    
     // Parse HTML and extract links
     let html = Html::parse_document(&wiki_response.parse.text);
     let link_selector = Selector::parse("a[href]").unwrap();
@@ -121,7 +116,6 @@ async fn get_links(Query(params): Query<PageQuery>) -> Result<Json<WikiResponse>
         }
     }
     
-    let parse_end = Instant::now();
     let total_end = Instant::now();
     
     println!(

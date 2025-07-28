@@ -61,6 +61,16 @@ Gets the title and redirects of a Wikipedia page.
 ### Prerequisites
 - Rust (latest stable version)
 - Cargo
+- C compiler and linker (required for some dependencies)
+
+#### Ubuntu/Debian:
+```bash
+sudo apt install build-essential pkg-config libssl-dev
+```
+
+#### Other Linux distributions:
+- **CentOS/RHEL/Fedora**: `sudo yum groupinstall "Development Tools" && sudo yum install pkg-config openssl-devel` or `sudo dnf groupinstall "Development Tools" && sudo dnf install pkg-config openssl-devel`
+- **Arch Linux**: `sudo pacman -S base-devel pkg-config openssl`
 
 ### Installation and Setup
 
