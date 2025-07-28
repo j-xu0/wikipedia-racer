@@ -7,7 +7,6 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::Instant;
 use scraper::{Html, Selector};
 use tower_http::cors::CorsLayer;
@@ -82,8 +81,7 @@ async fn get_links(
         urlencoding::encode(&params.page)
     );
     
-    let client = reqwest::Client::new();
-    let response = client
+    let response = state.client
         .get(&url)
         .send()
         .await
@@ -111,16 +109,15 @@ async fn get_links(
     let wiki_response: WikiApiResponse = serde_json::from_str(&response_text)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to parse Wikipedia response: {}", e)))?;
 
-    // Parse HTML and extract links
+    // Parse HTML and extract links using pre-compiled selector
     let html = Html::parse_document(&wiki_response.parse.text);
-    let link_selector = Selector::parse("a[href]").unwrap();
     
-    let mut links_set = HashSet::new();
+    let mut links_set = HashSet::with_capacity(512); // Pre-allocate capacity
     
-    for element in html.select(&link_selector) {
+    for element in html.select(&state.link_selector) {
         if let Some(href) = element.value().attr("href") {
             if href.starts_with("/wiki/") && !href.contains(':') && !href.contains('#') {
-                let link = href.trim_start_matches("/wiki/");
+                let link = &href[6..]; // More efficient than trim_start_matches
                 links_set.insert(link.to_string());
             }
         }
@@ -142,7 +139,10 @@ async fn get_links(
     }))
 }
 
-async fn get_title(Query(params): Query<PageQuery>) -> Result<Json<TitleResponse>, (StatusCode, String)> {
+async fn get_title(
+    State(state): State<AppState>,
+    Query(params): Query<PageQuery>,
+) -> Result<Json<TitleResponse>, (StatusCode, String)> {
     if params.page.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
     }
@@ -153,8 +153,7 @@ async fn get_title(Query(params): Query<PageQuery>) -> Result<Json<TitleResponse
         urlencoding::encode(&params.page)
     );
     
-    let client = reqwest::Client::new();
-    let response = client
+    let response = state.client
         .get(&url)
         .send()
         .await
@@ -190,11 +189,28 @@ async fn get_title(Query(params): Query<PageQuery>) -> Result<Json<TitleResponse
 
 #[tokio::main]
 async fn main() {
-    // Create the router
+    // Create optimized HTTP client with connection pooling and keep-alive
+    let client = reqwest::Client::builder()
+        .pool_max_idle_per_host(10)
+        .pool_idle_timeout(std::time::Duration::from_secs(30))
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .expect("Failed to create HTTP client");
+
+    // Pre-compile CSS selector for better performance
+    let link_selector = Selector::parse("a[href]").expect("Failed to parse CSS selector");
+
+    let state = AppState {
+        client,
+        link_selector,
+    };
+
+    // Create the router with shared state
     let app = Router::new()
         .route("/", get(get_links))
         .route("/title", get(get_title))
-        .layer(CorsLayer::permissive());
+        .layer(CorsLayer::permissive())
+        .with_state(state);
 
     // Start the server
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000")
