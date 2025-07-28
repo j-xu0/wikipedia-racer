@@ -1,5 +1,5 @@
 use axum::{
-    extract::Query,
+    extract::{Query, State},
     http::StatusCode,
     response::Json,
     routing::get,
@@ -7,9 +7,16 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::Instant;
 use scraper::{Html, Selector};
 use tower_http::cors::CorsLayer;
+
+#[derive(Clone)]
+struct AppState {
+    client: reqwest::Client,
+    link_selector: Selector,
+}
 
 #[derive(Debug, Deserialize)]
 struct PageQuery {
@@ -59,7 +66,10 @@ struct WikiErrorDetails {
     info: String,
 }
 
-async fn get_links(Query(params): Query<PageQuery>) -> Result<Json<WikiResponse>, (StatusCode, String)> {
+async fn get_links(
+    State(state): State<AppState>,
+    Query(params): Query<PageQuery>,
+) -> Result<Json<WikiResponse>, (StatusCode, String)> {
     let total_start = Instant::now();
     
     if params.page.is_empty() {
