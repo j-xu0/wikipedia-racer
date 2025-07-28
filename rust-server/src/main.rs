@@ -6,7 +6,6 @@ use axum::{
     Router,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::time::Instant;
 use scraper::{Html, Selector};
 use tower_http::cors::CorsLayer;
