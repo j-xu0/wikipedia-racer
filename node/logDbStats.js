@@ -15,7 +15,7 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
 // Parse command line arguments
 function parseArgs() {
   const args = process.argv.slice(2);
-  let statsToRun = ['null', 'total', 'filesize']; // Default to all
+  let statsToRun = ['null', 'filesize']; // Default to null and filesize
   
   const statsIndex = args.indexOf('--stats');
   if (statsIndex !== -1 && statsIndex + 1 < args.length) {

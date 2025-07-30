@@ -30,7 +30,7 @@ class WikiScraperServer {
     this.logStatsQueued = false;
     this.logStatsRunning = false;
     this.shouldStop = false;
-    this.queuedStatsOptions = ['null', 'total', 'filesize']; // Default to all stats
+    this.queuedStatsOptions = ['null', 'filesize']; // Default to null and filesize
 
     // Track the user and channel who called /stop
     this.stopRequestedUserId = null;
@@ -112,19 +112,10 @@ class WikiScraperServer {
       new SlashCommandBuilder()
         .setName('queue-stats')
         .setDescription('Queue a database stats run (will execute after current batch finishes)')
-        .addStringOption(option =>
-          option.setName('type')
-            .setDescription('Which stats to run')
+        .addBooleanOption(option =>
+          option.setName('include-total')
+            .setDescription('Include total rows count in stats (defaults to null + filesize only)')
             .setRequired(false)
-            .addChoices(
-              { name: 'All stats (null, total, filesize)', value: 'all' },
-              { name: 'Null entries only', value: 'null' },
-              { name: 'Total entries only', value: 'total' },
-              { name: 'File size only', value: 'filesize' },
-              { name: 'Null + Total', value: 'null,total' },
-              { name: 'Null + File size', value: 'null,filesize' },
-              { name: 'Total + File size', value: 'total,filesize' }
-            )
         ),
       new SlashCommandBuilder()
         .setName('cancel-stats')
@@ -209,35 +200,13 @@ class WikiScraperServer {
       return;
     }
 
-    // Get the stats type option from the command
-    const statsType = interaction.options.getString('type') || 'all';
+    // Get the include-total option from the command
+    const includeTotal = interaction.options.getBoolean('include-total') || false;
     
-    // Parse the selection based on the choice
-    let selectedStats = [];
-    switch (statsType) {
-      case 'all':
-        selectedStats = ['null', 'total', 'filesize'];
-        break;
-      case 'null':
-        selectedStats = ['null'];
-        break;
-      case 'total':
-        selectedStats = ['total'];
-        break;
-      case 'filesize':
-        selectedStats = ['filesize'];
-        break;
-      case 'null,total':
-        selectedStats = ['null', 'total'];
-        break;
-      case 'null,filesize':
-        selectedStats = ['null', 'filesize'];
-        break;
-      case 'total,filesize':
-        selectedStats = ['total', 'filesize'];
-        break;
-      default:
-        selectedStats = ['null', 'total', 'filesize'];
+    // Build stats array - always include null and filesize, optionally include total
+    let selectedStats = ['null', 'filesize'];
+    if (includeTotal) {
+      selectedStats = ['null', 'total', 'filesize'];
     }
 
     const statsText = selectedStats.join(', ');
@@ -260,7 +229,7 @@ class WikiScraperServer {
 
     if (this.logStatsQueued) {
       this.logStatsQueued = false;
-      this.queuedStatsOptions = ['null', 'total', 'filesize']; // Reset to default
+      this.queuedStatsOptions = ['null', 'filesize']; // Reset to default
       await interaction.editReply('❌ Queued stats run has been cancelled.');
     } else if (this.logStatsRunning) {
       await interaction.editReply('⚠️ Cannot cancel stats that are currently running.');
@@ -397,7 +366,7 @@ class WikiScraperServer {
         console.log('Running queued stats command...');
         this.logStatsQueued = false;
         const statsOptions = this.queuedStatsOptions;
-        this.queuedStatsOptions = ['null', 'total', 'filesize']; // Reset to default
+        this.queuedStatsOptions = ['null', 'filesize']; // Reset to default
         // Wait for stats to finish before starting next batch
         this.runLogStats(() => {
           if (!this.shouldStop) {
@@ -461,7 +430,7 @@ class WikiScraperServer {
     });
   }
 
-  runLogStats(callback, statsOptions = ['null', 'total', 'filesize']) {
+  runLogStats(callback, statsOptions = ['null', 'filesize']) {
     console.log(`Running logDbStats.js with options: ${statsOptions.join(', ')}...`);
     this.logStatsRunning = true;
 
