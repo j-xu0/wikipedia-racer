@@ -241,24 +241,23 @@ process.on("SIGTERM", () => {
 
     console.log(`Processing ${fetchChunks.length} chunks of ${CONCURRENCY_LEVEL} entries each...`);
 
-    // Set up sequential processing with immediate writes after each chunk
+    // Set up concurrent processing with streaming writes
     let allResults = [];
+    let completedChunks = 0;
     let totalNewRowsInserted = 0;
     let totalFailedOutlinkInserts = 0;
     let totalDbUpdateTime = 0;
     let totalDbInsertTime = 0;
     let validResultsWritten = 0;
     
-    // Process chunks sequentially but write to DB immediately after each chunk's HTTP requests complete
-    for (let chunkIndex = 0; chunkIndex < fetchChunks.length; chunkIndex++) {
-      const chunk = fetchChunks[chunkIndex];
-      console.log(`Processing chunk ${chunkIndex + 1}/${fetchChunks.length} (${chunk.length} entries)...`);
+    // Process chunks concurrently but write to DB as soon as each chunk completes
+    const chunkPromises = fetchChunks.map(async (chunk, chunkIndex) => {
+      console.log(`Starting chunk ${chunkIndex + 1}/${fetchChunks.length} (${chunk.length} entries)...`);
 
       const promises = chunk.map((entryString) =>
         processEntry(entryString)
       );
 
-      // Wait for this chunk's HTTP requests to complete
       const chunkResults = await Promise.all(promises);
       
       // Immediately process and write this chunk's results to DB
@@ -282,12 +281,12 @@ process.on("SIGTERM", () => {
         validResultsWritten += validChunkResults.length;
       }
 
-      allResults = allResults.concat(chunkResults);
-      console.log(`Completed chunk ${chunkIndex + 1}/${fetchChunks.length}`);
+      completedChunks++;
+      console.log(`Completed chunk ${chunkIndex + 1}/${fetchChunks.length} - Total completed: ${completedChunks}`);
 
-      // Update progress during processing
+      // Update progress during concurrent processing
       const progressEmbed = {
-        "title": "Batch In Progress (Sequential with Immediate Writes)",
+        "title": "Batch In Progress (Concurrent)",
         "description": `Processing ${rowsToProcess.length} entries`,
         "color": 16753920, // Orange
         "fields": [
@@ -313,7 +312,7 @@ process.on("SIGTERM", () => {
           },
           {
             "name": "http fetch time",
-            "value": "streaming",
+            "value": "concurrent",
             "inline": true
           },
           {
@@ -368,7 +367,7 @@ process.on("SIGTERM", () => {
           },
           {
             "name": "Status",
-            "value": `🟠 Processing: ${chunkIndex + 1}/${fetchChunks.length} chunks complete`,
+            "value": `🟠 Processing: ${completedChunks}/${fetchChunks.length} chunks complete`,
             "inline": false
           }
         ],
@@ -382,11 +381,12 @@ process.on("SIGTERM", () => {
         await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, progressEmbed, "DB Stats Logger");
       }
 
-      // Small delay between chunks to be nice to the server
-      if (chunkIndex < fetchChunks.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-    }
+      return chunkResults;
+    });
+
+    // Wait for all chunks to complete
+    const allChunkResults = await Promise.all(chunkPromises);
+    allResults = allChunkResults.flat();
 
     // Filter and count all results for final statistics
     const validResults = allResults.filter(
@@ -401,12 +401,12 @@ process.on("SIGTERM", () => {
     console.log(
       `Batch with size ${rowsToProcess.length} processed in ${Math.round(
         batchEnd - batchStart
-      )}ms (sequential with immediate writes)`
+      )}ms (concurrent processing)`
     );
 
     // Final embed - Stage 4: Completed
     const completedEmbed = {
-      "title": "Batch Completed (Sequential with Immediate Writes)",
+      "title": "Batch Completed (Concurrent)",
       "description": null,
       "color": 65280, // Green
       "fields": [
@@ -432,7 +432,7 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "http fetch time",
-          "value": "streaming",
+          "value": "concurrent",
           "inline": true
         },
         {
@@ -487,7 +487,7 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "Status",
-          "value": "✅ Completed successfully (streaming)",
+          "value": "✅ Completed successfully (concurrent)",
           "inline": false
         }
       ],
