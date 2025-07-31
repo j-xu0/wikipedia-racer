@@ -16,6 +16,7 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
 function parseArgs() {
   const args = process.argv.slice(2);
   let statsToRun = ['null', 'filesize']; // Default to null and filesize
+  let dbPath = null; // No default - require explicit argument
   
   const statsIndex = args.indexOf('--stats');
   if (statsIndex !== -1 && statsIndex + 1 < args.length) {
@@ -23,10 +24,25 @@ function parseArgs() {
     statsToRun = statsArg.split(',').map(s => s.trim().toLowerCase());
   }
   
+  const dbIndex = args.indexOf('--db');
+  if (dbIndex !== -1 && dbIndex + 1 < args.length) {
+    dbPath = args[dbIndex + 1];
+  }
+  
+  // Require --db argument when running manually
+  if (!dbPath) {
+    console.error('Error: Missing required --db argument');
+    console.error('Usage: node logDbStats.js --db <database_path> [--stats <stats_options>]');
+    console.error('Example: node logDbStats.js --db entries.db --stats null,total,filesize');
+    console.error('Available stats options: null, total, filesize (default: null,filesize)');
+    process.exit(1);
+  }
+  
   return {
     includeNull: statsToRun.includes('null'),
     includeTotal: statsToRun.includes('total'),
-    includeFilesize: statsToRun.includes('filesize')
+    includeFilesize: statsToRun.includes('filesize'),
+    dbPath: dbPath
   };
 }
 
@@ -68,7 +84,7 @@ function parseArgs() {
   webhookMessageId = await sendWebhook(process.env.DISCORD_WEBHOOK_URL, embed);
 
   // 2. Do the DB stats work, updating embed after each field
-  const dbFilePath = "entries.db";
+  const dbFilePath = options.dbPath;
   const db = new Database(dbFilePath);
   const startTime = performance.now();
 

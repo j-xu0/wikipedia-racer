@@ -17,7 +17,6 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
 }
 
 const db = new Database("entries_test.db");
-// const db = new Database("entries.db");
 db.pragma("journal_mode = WAL;");
 db.pragma("synchronous = NORMAL;");
 db.pragma("auto_vacuum = 1;");

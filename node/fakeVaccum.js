@@ -11,13 +11,39 @@ if (!webhookUrl) {
   process.exit(1);
 }
 
+// Parse command line arguments for database path
+function parseArgs() {
+  const args = process.argv.slice(2);
+  let dbPath = null; // No default - require explicit argument
+  
+  const dbIndex = args.indexOf('--db');
+  if (dbIndex !== -1 && dbIndex + 1 < args.length) {
+    dbPath = args[dbIndex + 1];
+  }
+  
+  // Require --db argument when running manually
+  if (!dbPath) {
+    console.error('Error: Missing required --db argument');
+    console.error('Usage: node fakeVaccum.js --db <database_path>');
+    console.error('Example: node fakeVaccum.js --db entries.db');
+    process.exit(1);
+  }
+  
+  return { dbPath };
+}
+
+const options = parseArgs();
+const dbPath = options.dbPath;
+
 // Generate timestamp for backup filename
 const now = new Date();
 const dateStr = now.toISOString().slice(0, 10); // YYYY-MM-DD format
-const backupFilename = `old_entries_${dateStr}.db`;
+const dbBaseName = dbPath.replace('.db', '');
+const backupFilename = `old_${dbBaseName}_${dateStr}.db`;
+const tempDbPath = `${dbBaseName}_temp.db`;
 
-const old_db = new Database("entries.db");
-const new_db = new Database("entries_temp.db");
+const old_db = new Database(dbPath);
+const new_db = new Database(tempDbPath);
 // enable WAL mode for performance
 old_db.pragma('journal_mode = WAL');
 old_db.pragma('synchronous = NORMAL');
@@ -103,13 +129,13 @@ indexSQLs.forEach(sql => new_db.exec(sql));
   // Replace old database with new compacted version
   const fs = require('fs');
   
-  // Rename current entries.db to backup filename
-  fs.renameSync('entries.db', backupFilename);
+  // Rename current database to backup filename
+  fs.renameSync(dbPath, backupFilename);
   console.log(`Backed up original database to ${backupFilename}`);
   
-  // Rename temp database to entries.db
-  fs.renameSync('entries_temp.db', 'entries.db');
-  console.log('Replaced entries.db with compacted version');
+  // Rename temp database to original database name
+  fs.renameSync(tempDbPath, dbPath);
+  console.log(`Replaced ${dbPath} with compacted version`);
 
 })();
 

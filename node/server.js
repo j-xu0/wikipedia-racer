@@ -4,6 +4,9 @@ const { spawn } = require('child_process');
 const path = require('path');
 require('dotenv').config();
 
+// Database configuration - single source of truth for database path
+const DB_PATH = 'entries.db';
+
 // Check for required environment variables
 if (!process.env.DISCORD_BOT_TOKEN) {
   console.error("DISCORD_BOT_TOKEN not set in .env file.");
@@ -400,7 +403,7 @@ class WikiScraperServer {
     console.log('Starting new batch...');
 
     const loopNodesPath = path.join(__dirname, 'loopNodes.js');
-    this.currentBatch = spawn('node', [loopNodesPath], {
+    this.currentBatch = spawn('node', [loopNodesPath, '--db', DB_PATH], {
       stdio: 'pipe',
       env: { ...process.env, RUN_ONCE: 'true' }
     });
@@ -530,8 +533,8 @@ class WikiScraperServer {
 
     const logStatsPath = path.join(__dirname, 'logDbStats.js');
     
-    // Pass stats options as command line arguments
-    const args = [logStatsPath, '--stats', statsOptions.join(',')];
+    // Pass stats options and database path as command line arguments
+    const args = [logStatsPath, '--stats', statsOptions.join(','), '--db', DB_PATH];
     
     const statsProcess = spawn('node', args, {
       stdio: 'pipe'
@@ -571,7 +574,7 @@ class WikiScraperServer {
 
     const vacuumPath = path.join(__dirname, 'fakeVaccum.js');
     
-    const vacuumProcess = spawn('node', [vacuumPath], {
+    const vacuumProcess = spawn('node', [vacuumPath, '--db', DB_PATH], {
       stdio: 'pipe'
     });
 
