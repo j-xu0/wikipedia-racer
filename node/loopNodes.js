@@ -16,7 +16,31 @@ if (!process.env.DISCORD_WEBHOOK_URL) {
   process.exit(1);
 }
 
-const db = new Database("entries_test.db");
+// Parse command line arguments for database path
+function parseArgs() {
+  const args = process.argv.slice(2);
+  let dbPath = null; // No default - require explicit argument
+  
+  const dbIndex = args.indexOf('--db');
+  if (dbIndex !== -1 && dbIndex + 1 < args.length) {
+    dbPath = args[dbIndex + 1];
+  }
+  
+  // Require --db argument when running manually
+  if (!dbPath) {
+    console.error('Error: Missing required --db argument');
+    console.error('Usage: node loopNodes.js --db <database_path>');
+    console.error('Example: node loopNodes.js --db entries.db');
+    process.exit(1);
+  }
+  
+  return { dbPath };
+}
+
+const options = parseArgs();
+
+// const db = new Database("old.db");
+const db = new Database(options.dbPath);
 db.pragma("journal_mode = WAL;");
 db.pragma("synchronous = NORMAL;");
 db.pragma("auto_vacuum = 1;");
