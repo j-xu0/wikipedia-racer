@@ -26,6 +26,12 @@ const commands = [
     .setName('cancel-stats')
     .setDescription('Cancel a queued stats run'),
   new SlashCommandBuilder()
+    .setName('queue-vacuum')
+    .setDescription('Queue a fake VACUUM (manual copy to defrag database after current batch finishes)'),
+  new SlashCommandBuilder()
+    .setName('cancel-vacuum')
+    .setDescription('Cancel a queued fake VACUUM run'),
+  new SlashCommandBuilder()
     .setName('stop')
     .setDescription('Stop the batch processing after current batch finishes'),
   new SlashCommandBuilder()

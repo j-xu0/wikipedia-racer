@@ -29,6 +29,8 @@ class WikiScraperServer {
     this.isRunning = false;
     this.logStatsQueued = false;
     this.logStatsRunning = false;
+    this.vacuumQueued = false;
+    this.vacuumRunning = false;
     this.shouldStop = false;
     this.queuedStatsOptions = ['null', 'filesize']; // Default to null and filesize
 
@@ -59,6 +61,12 @@ class WikiScraperServer {
               break;
             case 'cancel-stats':
               await this.handleCancelStatsCommand(interaction);
+              break;
+            case 'queue-vacuum':
+              await this.handleVacuumCommand(interaction);
+              break;
+            case 'cancel-vacuum':
+              await this.handleCancelVacuumCommand(interaction);
               break;
             case 'stop':
               await this.handleStopCommand(interaction);
@@ -120,6 +128,12 @@ class WikiScraperServer {
       new SlashCommandBuilder()
         .setName('cancel-stats')
         .setDescription('Cancel a queued stats run'),
+      new SlashCommandBuilder()
+        .setName('queue-vacuum')
+        .setDescription('Queue a fake VACUUM (manual copy to defrag database after current batch finishes)'),
+      new SlashCommandBuilder()
+        .setName('cancel-vacuum')
+        .setDescription('Cancel a queued fake VACUUM run'),
       new SlashCommandBuilder()
         .setName('stop')
         .setDescription('Stop the batch processing after current batch finishes'),
@@ -238,6 +252,47 @@ class WikiScraperServer {
     }
   }
 
+  async handleVacuumCommand(interaction) {
+    console.log(`Queue-vacuum command received from ${interaction.user.tag}`);
+
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+
+    if (this.vacuumRunning) {
+      await interaction.editReply('⚠️ VACUUM already running. Please wait.');
+      return;
+    }
+
+    if (this.isRunning && this.vacuumQueued) {
+      await interaction.editReply('⚠️ VACUUM already queued.');
+      return;
+    }
+
+    if (this.isRunning) {
+      this.vacuumQueued = true;
+      await interaction.editReply('🗜️ Fake VACUUM queued for after current batch');
+    } else {
+      await interaction.editReply('🗜️ Running fake VACUUM now');
+      this.runVacuum();
+    }
+  }
+
+  async handleCancelVacuumCommand(interaction) {
+    console.log(`Cancel-vacuum command received from ${interaction.user.tag}`);
+
+    // Acknowledge the interaction immediately to prevent timeout
+    await interaction.deferReply();
+
+    if (this.vacuumQueued) {
+      this.vacuumQueued = false;
+      await interaction.editReply('❌ Queued fake VACUUM run has been cancelled.');
+    } else if (this.vacuumRunning) {
+      await interaction.editReply('⚠️ Cannot cancel fake VACUUM that is currently running.');
+    } else {
+      await interaction.editReply('⚠️ No fake VACUUM run queued to cancel.');
+    }
+  }
+
   async handleStopCommand(interaction) {
     console.log(`Stop command received from ${interaction.user.tag}`);
     console.log(`Current state: isRunning=${this.isRunning}, shouldStop=${this.shouldStop}, currentBatch=${!!this.currentBatch}`);
@@ -306,10 +361,10 @@ class WikiScraperServer {
       .addFields(
         { name: 'Batch Processing', value: batchStatus, inline: true },
         { name: 'Stats Queue', value: this.logStatsQueued ? '✅ Queued' : '❌ None', inline: true },
-        { name: '** **', value: ' ', inline: true }, // Empty field for spacing
+        { name: 'Fake VACUUM Queue', value: this.vacuumQueued ? '✅ Queued' : '❌ None', inline: true },
         { name: 'Current Batch', value: this.currentBatch ? '🔄 Processing' : '⌛ None', inline: true },
         { name: 'Stats Running', value: this.logStatsRunning ? '🔄 Active' : '⌛ Idle', inline: true },
-        { name: '** **', value: ' ', inline: true }, // Empty field for spacing
+        { name: 'Fake VACUUM Running', value: this.vacuumRunning ? '🔄 Active' : '⌛ Idle', inline: true },
       )
       .setTimestamp()
       .setFooter({ text: 'Last updated' });
@@ -369,6 +424,47 @@ class WikiScraperServer {
         this.queuedStatsOptions = ['null', 'filesize']; // Reset to default
         // Wait for stats to finish before starting next batch
         this.runLogStats(() => {
+          if (this.vacuumQueued) {
+            console.log('Running queued vacuum command...');
+            this.vacuumQueued = false;
+            this.runVacuum(() => {
+              if (!this.shouldStop) {
+                setTimeout(() => {
+                  this.runNextBatch();
+                }, 1000);
+              } else {
+                this.isRunning = false;
+                console.log('Batch loop stopped (isRunning set to false)');
+                this.notifyStopComplete();
+                if (this.shutdownRequested) {
+                  console.log('Exiting process after graceful shutdown...');
+                  process.exit(0);
+                }
+              }
+            });
+          } else {
+            if (!this.shouldStop) {
+              setTimeout(() => {
+                this.runNextBatch();
+              }, 1000);
+            } else {
+              this.isRunning = false;
+              console.log('Batch loop stopped (isRunning set to false)');
+              this.notifyStopComplete();
+              if (this.shutdownRequested) {
+                console.log('Exiting process after graceful shutdown...');
+                process.exit(0);
+              }
+            }
+          }
+        }, statsOptions);
+        return; // Prevent running next batch twice
+      }
+
+      if (this.vacuumQueued) {
+        console.log('Running queued vacuum command...');
+        this.vacuumQueued = false;
+        this.runVacuum(() => {
           if (!this.shouldStop) {
             setTimeout(() => {
               this.runNextBatch();
@@ -376,15 +472,13 @@ class WikiScraperServer {
           } else {
             this.isRunning = false;
             console.log('Batch loop stopped (isRunning set to false)');
-            // Notify user after stats finish and we're fully stopped
             this.notifyStopComplete();
-            // If shutdown was requested via Ctrl+C, exit the process
             if (this.shutdownRequested) {
               console.log('Exiting process after graceful shutdown...');
               process.exit(0);
             }
           }
-        }, statsOptions);
+        });
         return; // Prevent running next batch twice
       }
 
@@ -464,6 +558,44 @@ class WikiScraperServer {
     statsProcess.on('error', (error) => {
       console.error('Error running stats process:', error);
       this.logStatsRunning = false;
+      if (this.shouldStop && !this.isRunning) {
+        this.notifyStopComplete();
+      }
+      if (callback) callback();
+    });
+  }
+
+  runVacuum(callback) {
+    console.log('Running fakeVaccum.js...');
+    this.vacuumRunning = true;
+
+    const vacuumPath = path.join(__dirname, 'fakeVaccum.js');
+    
+    const vacuumProcess = spawn('node', [vacuumPath], {
+      stdio: 'pipe'
+    });
+
+    vacuumProcess.stdout.on('data', (data) => {
+      process.stdout.write(data);
+    });
+
+    vacuumProcess.stderr.on('data', (data) => {
+      process.stderr.write(data);
+    });
+
+    vacuumProcess.on('close', (code) => {
+      console.log(`VACUUM process exited with code ${code}`);
+      this.vacuumRunning = false;
+      // If stopping was requested and not running batches, notify user
+      if (this.shouldStop && !this.isRunning) {
+        this.notifyStopComplete();
+      }
+      if (callback) callback();
+    });
+
+    vacuumProcess.on('error', (error) => {
+      console.error('Error running VACUUM process:', error);
+      this.vacuumRunning = false;
       if (this.shouldStop && !this.isRunning) {
         this.notifyStopComplete();
       }
