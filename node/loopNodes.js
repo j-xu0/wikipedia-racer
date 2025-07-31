@@ -293,7 +293,7 @@ function createInitialEmbed(rowsToProcess, efStart, efEnd, batchStartTime) {
 function createProgressEmbed(rowsToProcess, efStart, efEnd, batchStart, validResultsWritten,
   updateBatches, chunkIndex, fetchChunks, batchStartTime) {
   return {
-    "title": "Batch In Progress (Sequential Fetch + Immediate Write)",
+    "title": "Batch In Progress (Sequential + Streaming Transaction)",
     "description": `Processing ${rowsToProcess.length} entries`,
     "color": 16753920, // Orange
     "fields": [
@@ -329,12 +329,12 @@ function createProgressEmbed(rowsToProcess, efStart, efEnd, batchStart, validRes
       },
       {
         "name": "db update time",
-        "value": "immediate",
+        "value": "streaming",
         "inline": true
       },
       {
         "name": "db insert time",
-        "value": "immediate",
+        "value": "streaming",
         "inline": true
       },
       {
@@ -358,13 +358,13 @@ function createProgressEmbed(rowsToProcess, efStart, efEnd, batchStart, validRes
         "inline": true
       },
       {
-        "name": "chunks processed",
-        "value": `${commaFormatter(chunkIndex + 1)}/${fetchChunks.length}`,
+        "name": "batches queued",
+        "value": `${commaFormatter(updateBatches.length)}`,
         "inline": true
       },
       {
-        "name": "write status",
-        "value": "immediate",
+        "name": "transaction status",
+        "value": chunkIndex === 0 ? "started" : "running",
         "inline": true
       },
       {
@@ -389,7 +389,7 @@ function createCompletedEmbed(rowsToProcess, efStart, efEnd, totalDbUpdateTime, 
   batchStart, batchEnd, validResultsWritten, totalNewRowsInserted,
   totalFailedOutlinkInserts, batchStartTime) {
   return {
-    "title": "Batch Completed (Sequential Fetch + Immediate Write)",
+    "title": "Batch Completed (Sequential + Streaming Transaction)",
     "description": null,
     "color": 65280, // Green
     "fields": [
@@ -470,7 +470,7 @@ function createCompletedEmbed(rowsToProcess, efStart, efEnd, totalDbUpdateTime, 
       },
       {
         "name": "Status",
-        "value": "✅ Completed successfully (sequential + immediate)",
+        "value": "✅ Completed successfully (sequential + streaming)",
         "inline": false
       }
     ],
@@ -485,72 +485,45 @@ function createCompletedEmbed(rowsToProcess, efStart, efEnd, totalDbUpdateTime, 
 // BATCH PROCESSING
 // ============================================================================
 
-async function writeCompletedBatches(db, completedBatches) {
-  if (completedBatches.length === 0) return { newRowsInserted: 0, updateTime: 0, insertTime: 0 };
+async function startTransactionInBackground(streamingTransaction, updateBatches, insertBatches) {
+  const transactionPromise = (async () => {
+    // Wait a bit to let more chunks accumulate
+    await new Promise(resolve => setTimeout(resolve, 100));
 
-  const updateStmt = db.prepare("UPDATE entries SET outlinks = ?, title = ? WHERE url = ?");
-  const insertStmt = db.prepare("INSERT OR IGNORE INTO entries (url) VALUES (?)");
+    if (updateBatches.length > 0 || insertBatches.length > 0) {
+      console.log(`Executing streaming transaction with accumulated batches...`);
 
-  let totalNewRowsInserted = 0;
-  let totalUpdateTime = 0;
-  let totalInsertTime = 0;
+      const transactionStart = performance.now();
+      const writeResult = streamingTransaction({
+        updates: updateBatches,
+        inserts: insertBatches
+      });
+      const transactionEnd = performance.now();
 
-  // Process each completed batch
-  for (const batch of completedBatches) {
-    const { updateBatch, insertBatch } = batch;
+      console.log(`Streaming transaction completed in ${Math.round(transactionEnd - transactionStart)}ms`);
+      return {
+        ...writeResult,
+        transactionTime: transactionEnd - transactionStart
+      };
+    }
+    return null;
+  })();
 
-    // Write updates for this batch
-    const updateStart = performance.now();
-    const updateTransaction = db.transaction((results) => {
-      for (const result of results) {
-        const newOutlinks = JSON.stringify(result.data.outlinks);
-        updateStmt.run(newOutlinks, result.data.title, result.entry);
-      }
-    });
-    updateTransaction(updateBatch);
-    const updateEnd = performance.now();
-    totalUpdateTime += (updateEnd - updateStart);
-
-    // Write inserts for this batch
-    const insertStart = performance.now();
-    let batchNewRows = 0;
-    const insertTransaction = db.transaction((outlinks) => {
-      for (const ol of outlinks) {
-        const info = insertStmt.run(ol);
-        if (info.changes > 0) batchNewRows++;
-      }
-    });
-    insertTransaction(insertBatch);
-    const insertEnd = performance.now();
-    totalInsertTime += (insertEnd - insertStart);
-    totalNewRowsInserted += batchNewRows;
-
-    console.log(`Wrote batch with ${updateBatch.length} updates and ${batchNewRows} new rows in ${Math.round((updateEnd - updateStart) + (insertEnd - insertStart))}ms`);
-  }
-
-  return {
-    newRowsInserted: totalNewRowsInserted,
-    updateTime: totalUpdateTime,
-    insertTime: totalInsertTime
-  };
+  global.currentTransactionPromise = transactionPromise;
 }
 
-async function processChunksSequentially(fetchChunks, db, rowsToProcess,
+async function processChunksSequentially(fetchChunks, streamingTransaction, rowsToProcess,
   efStart, efEnd, batchStart, batchStartTime) {
+  const updateBatches = [];
+  const insertBatches = [];
   let allResults = [];
   let validResultsWritten = 0;
-  let totalNewRowsInserted = 0;
-  let totalDbUpdateTime = 0;
-  let totalDbInsertTime = 0;
-  
-  const completedBatches = [];
-  let isWriting = false;
 
   for (let chunkIndex = 0; chunkIndex < fetchChunks.length; chunkIndex++) {
     const chunk = fetchChunks[chunkIndex];
     console.log(`Processing chunk ${chunkIndex + 1}/${fetchChunks.length} (${chunk.length} entries)...`);
 
-    // Fetch current chunk
+    // Fetch current chunk sequentially
     const promises = chunk.map((entryString) => processEntry(entryString));
     const chunkResults = await Promise.all(promises);
 
@@ -558,34 +531,21 @@ async function processChunksSequentially(fetchChunks, db, rowsToProcess,
     const validChunkResults = filterValidResults(chunkResults);
 
     if (validChunkResults.length > 0) {
-      console.log(`Chunk ${chunkIndex + 1} fetched (${validChunkResults.length} valid results), queuing for database write...`);
+      console.log(`Queuing chunk ${chunkIndex + 1} (${validChunkResults.length} valid results) for streaming transaction...`);
 
-      // Prepare batch data
-      const updateBatch = validChunkResults.map(({ entry, data }) => ({ entry, data }));
+      // Add to update batch
+      updateBatches.push(validChunkResults.map(({ entry, data }) => ({ entry, data })));
+
+      // Collect unique outlinks for insert batch
       const uniqueOutlinks = collectUniqueOutlinks(validChunkResults);
-      
-      completedBatches.push({
-        updateBatch,
-        insertBatch: uniqueOutlinks,
-        chunkIndex: chunkIndex + 1
-      });
+      insertBatches.push(uniqueOutlinks);
 
       validResultsWritten += validChunkResults.length;
 
-      // Start writing after first batch is ready, or if we're not currently writing
-      if ((chunkIndex === 0 || !isWriting) && completedBatches.length > 0) {
-        console.log(`Starting database writes for completed batches...`);
-        isWriting = true;
-
-        // Write all completed batches and clear the queue
-        const writeResult = await writeCompletedBatches(db, completedBatches);
-        totalNewRowsInserted += writeResult.newRowsInserted;
-        totalDbUpdateTime += writeResult.updateTime;
-        totalDbInsertTime += writeResult.insertTime;
-        
-        // Clear completed batches
-        completedBatches.length = 0;
-        isWriting = false;
+      // Start database transaction after first chunk is ready
+      if (chunkIndex === 0 && (updateBatches.length > 0 || insertBatches.length > 0)) {
+        console.log(`Starting streaming database transaction after first chunk...`);
+        await startTransactionInBackground(streamingTransaction, updateBatches, insertBatches);
       }
     }
 
@@ -594,7 +554,7 @@ async function processChunksSequentially(fetchChunks, db, rowsToProcess,
     // Update progress during processing
     const progressEmbed = createProgressEmbed(
       rowsToProcess, efStart, efEnd, batchStart, validResultsWritten,
-      [], chunkIndex, fetchChunks, batchStartTime
+      updateBatches, chunkIndex, fetchChunks, batchStartTime
     );
 
     if (webhookMessageId) {
@@ -607,46 +567,58 @@ async function processChunksSequentially(fetchChunks, db, rowsToProcess,
     }
   }
 
-  // Write any remaining completed batches
-  if (completedBatches.length > 0) {
-    console.log(`Writing final ${completedBatches.length} completed batches...`);
-    const writeResult = await writeCompletedBatches(db, completedBatches);
-    totalNewRowsInserted += writeResult.newRowsInserted;
-    totalDbUpdateTime += writeResult.updateTime;
-    totalDbInsertTime += writeResult.insertTime;
-  }
-
   return {
+    updateBatches,
+    insertBatches,
     allResults,
-    validResultsWritten,
-    totalNewRowsInserted,
-    totalDbUpdateTime,
-    totalDbInsertTime
+    validResultsWritten
   };
 }
 
 async function executeOrWaitForTransaction(streamingTransaction, updateBatches, insertBatches) {
-  // This function is no longer needed since we write batches immediately
-  return null;
+  let transactionResult = null;
+
+  if (global.currentTransactionPromise) {
+    console.log(`Waiting for streaming transaction to complete...`);
+    transactionResult = await global.currentTransactionPromise;
+    global.currentTransactionPromise = null;
+  } else if (updateBatches.length > 0 || insertBatches.length > 0) {
+    // Fallback: execute transaction if it wasn't started earlier
+    console.log(`Executing final streaming transaction...`);
+    const transactionStart = performance.now();
+    transactionResult = streamingTransaction({
+      updates: updateBatches,
+      inserts: insertBatches
+    });
+    const transactionEnd = performance.now();
+    transactionResult.transactionTime = transactionEnd - transactionStart;
+  }
+
+  return transactionResult;
 }
 
-function calculateStatistics(stats, insertBatches) {
-  // Calculate failed inserts from the stats we already have
-  let totalOutlinksAttempted = 0;
-  if (insertBatches && insertBatches.length > 0) {
-    for (const outlinks of insertBatches) {
-      totalOutlinksAttempted += outlinks.size || outlinks.length || 0;
-    }
-  }
-  
-  const totalFailedOutlinkInserts = Math.max(0, totalOutlinksAttempted - (stats.totalNewRowsInserted || 0));
-  
-  return {
-    totalNewRowsInserted: stats.totalNewRowsInserted || 0,
-    totalFailedOutlinkInserts,
-    totalDbUpdateTime: stats.totalDbUpdateTime || 0,
-    totalDbInsertTime: stats.totalDbInsertTime || 0
+function calculateStatistics(transactionResult, insertBatches) {
+  const stats = {
+    totalNewRowsInserted: 0,
+    totalFailedOutlinkInserts: 0,
+    totalDbUpdateTime: 0,
+    totalDbInsertTime: 0
   };
+
+  if (transactionResult) {
+    stats.totalNewRowsInserted = transactionResult.newRowsInserted;
+    stats.totalDbUpdateTime = transactionResult.updateTime;
+    stats.totalDbInsertTime = transactionResult.insertTime;
+
+    // Calculate failed inserts
+    let totalOutlinksAttempted = 0;
+    for (const outlinks of insertBatches) {
+      totalOutlinksAttempted += outlinks.size;
+    }
+    stats.totalFailedOutlinkInserts = totalOutlinksAttempted - stats.totalNewRowsInserted;
+  }
+
+  return stats;
 }
 
 async function processBatch(db) {
@@ -677,21 +649,28 @@ async function processBatch(db) {
 
   console.log(`Processing ${fetchChunks.length} chunks of ${CONCURRENCY_LEVEL} entries each...`);
 
-  // Process all chunks with immediate database writes
-  const processResult = await processChunksSequentially(fetchChunks, db, rowsToProcess,
-    efStart, efEnd, batchStart, batchStartTime);
+  // Set up streaming transaction
+  const streamingTransaction = createStreamingTransaction(db);
+
+  // Process all chunks
+  const { updateBatches, insertBatches, allResults, validResultsWritten } =
+    await processChunksSequentially(fetchChunks, streamingTransaction, rowsToProcess,
+      efStart, efEnd, batchStart, batchStartTime);
+
+  // Wait for transaction to complete
+  const transactionResult = await executeOrWaitForTransaction(streamingTransaction, updateBatches, insertBatches);
 
   // Calculate final statistics
-  const stats = calculateStatistics(processResult, []);
-  const validResults = filterValidResults(processResult.allResults);
+  const stats = calculateStatistics(transactionResult, insertBatches);
+  const validResults = filterValidResults(allResults);
   const batchEnd = performance.now();
 
-  console.log(`Batch with size ${rowsToProcess.length} processed in ${Math.round(batchEnd - batchStart)}ms (sequential fetch + immediate write)`);
+  console.log(`Batch with size ${rowsToProcess.length} processed in ${Math.round(batchEnd - batchStart)}ms (sequential + streaming transaction)`);
 
   // Send completion webhook
   const completedEmbed = createCompletedEmbed(
     rowsToProcess, efStart, efEnd, stats.totalDbUpdateTime, stats.totalDbInsertTime,
-    batchStart, batchEnd, processResult.validResultsWritten, stats.totalNewRowsInserted,
+    batchStart, batchEnd, validResultsWritten, stats.totalNewRowsInserted,
     stats.totalFailedOutlinkInserts, batchStartTime
   );
 
