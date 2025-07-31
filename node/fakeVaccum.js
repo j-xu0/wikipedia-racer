@@ -1,6 +1,7 @@
 const Database = require('better-sqlite3');
 require('dotenv').config();
 const { sendWebhook, updateWebhook } = require('./utils/webhookManager');
+const { commaFormatter } = require('./utils/numFormatters');
 const webhookUrl = process.env.DISCORD_WEBHOOK_URL;
 let webhookMessageId = null;
 
@@ -39,10 +40,10 @@ indexSQLs.forEach(sql => new_db.exec(sql));
   // Send initial embed to Discord
   const startEmbed = {
     title: "Manual VACUUM Started",
-    description: `Batch size: ${BATCH_SIZE}`,
+    description: `Batch size: ${commaFormatter(BATCH_SIZE)}`,
     color: 3447003, // Blue
     fields: [
-      { name: "Offset", value: `0`, inline: true },
+      { name: "Offset", value: `${commaFormatter(0)}`, inline: true },
       { name: "Rows this batch", value: `-`, inline: true },
       { name: "Status", value: "🟡 Starting copy...", inline: false }
     ],
@@ -71,9 +72,9 @@ indexSQLs.forEach(sql => new_db.exec(sql));
       title: "Manual VACUUM Progress",
       color: 15844367, // Gold
       fields: [
-        { name: "Batch #", value: `${batchNumber}`, inline: true },
-        { name: "Offset", value: `${offset}`, inline: true },
-        { name: "Rows this batch", value: `${rows.length}`, inline: true },
+        { name: "Batch #", value: `${commaFormatter(batchNumber)}`, inline: true },
+        { name: "Offset", value: `${commaFormatter(offset)}`, inline: true },
+        { name: "Rows this batch", value: `${commaFormatter(rows.length)}`, inline: true },
         { name: "Status", value: "🟢 In progress...", inline: false }
       ],
       timestamp: new Date().toISOString(),
@@ -87,8 +88,8 @@ indexSQLs.forEach(sql => new_db.exec(sql));
     title: "Manual VACUUM Complete",
     color: 3066993, // Green
     fields: [
-      { name: "Total batches", value: `${batchNumber}`, inline: true },
-      { name: "Final offset", value: `${offset}`, inline: true },
+      { name: "Total batches", value: `${commaFormatter(batchNumber)}`, inline: true },
+      { name: "Final offset", value: `${commaFormatter(offset)}`, inline: true },
       { name: "Status", value: "✅ All rows copied", inline: false }
     ],
     timestamp: new Date().toISOString(),
