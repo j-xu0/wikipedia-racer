@@ -241,52 +241,21 @@ process.on("SIGTERM", () => {
 
     console.log(`Processing ${fetchChunks.length} chunks of ${CONCURRENCY_LEVEL} entries each...`);
 
-    // Set up concurrent processing with streaming writes
     let allResults = [];
-    let completedChunks = 0;
-    let totalNewRowsInserted = 0;
-    let totalFailedOutlinkInserts = 0;
-    let totalDbUpdateTime = 0;
-    let totalDbInsertTime = 0;
-    let validResultsWritten = 0;
-    
-    // Process chunks concurrently but write to DB as soon as each chunk completes
-    const chunkPromises = fetchChunks.map(async (chunk, chunkIndex) => {
-      console.log(`Starting chunk ${chunkIndex + 1}/${fetchChunks.length} (${chunk.length} entries)...`);
+    for (let chunkIndex = 0; chunkIndex < fetchChunks.length; chunkIndex++) {
+      const chunk = fetchChunks[chunkIndex];
+      console.log(`Processing chunk ${chunkIndex + 1}/${fetchChunks.length} (${chunk.length} entries)...`);
 
       const promises = chunk.map((entryString) =>
         processEntry(entryString)
       );
 
       const chunkResults = await Promise.all(promises);
-      
-      // Immediately process and write this chunk's results to DB
-      const validChunkResults = chunkResults.filter(
-        (result) =>
-          !!result &&
-          result.data &&
-          result.data.outlinks &&
-          Array.isArray(result.data.outlinks)
-      );
+      allResults = allResults.concat(chunkResults);
 
-      if (validChunkResults.length > 0) {
-        console.log(`Writing chunk ${chunkIndex + 1} (${validChunkResults.length} valid results) to database...`);
-        const writeResult = batchWriteToDb(validChunkResults.map(({ entry, data }) => ({ entry, data })));
-        
-        // Accumulate statistics
-        totalNewRowsInserted += writeResult.newRowsInserted;
-        totalFailedOutlinkInserts += writeResult.failedOutlinkInserts;
-        totalDbUpdateTime += writeResult.updateTime;
-        totalDbInsertTime += writeResult.insertTime;
-        validResultsWritten += validChunkResults.length;
-      }
-
-      completedChunks++;
-      console.log(`Completed chunk ${chunkIndex + 1}/${fetchChunks.length} - Total completed: ${completedChunks}`);
-
-      // Update progress during concurrent processing
+      // Update progress during HTTP fetching
       const progressEmbed = {
-        "title": "Batch In Progress (Concurrent)",
+        "title": "Batch In Progress",
         "description": `Processing ${rowsToProcess.length} entries`,
         "color": 16753920, // Orange
         "fields": [
@@ -312,7 +281,7 @@ process.on("SIGTERM", () => {
           },
           {
             "name": "http fetch time",
-            "value": "concurrent",
+            "value": "-",
             "inline": true
           },
           {
@@ -322,17 +291,17 @@ process.on("SIGTERM", () => {
           },
           {
             "name": "db update time",
-            "value": `${formatTime(totalDbUpdateTime)} (${Math.round(totalDbUpdateTime)}ms)`,
+            "value": "-",
             "inline": true
           },
           {
             "name": "db insert time",
-            "value": `${formatTime(totalDbInsertTime)} (${Math.round(totalDbInsertTime)}ms)`,
+            "value": "-",
             "inline": true
           },
           {
             "name": "Total time",
-            "value": `${formatTime(performance.now() - batchStart)} (${Math.round(performance.now() - batchStart)}ms)`,
+            "value": "-",
             "inline": true
           },
           {
@@ -347,17 +316,17 @@ process.on("SIGTERM", () => {
           },
           {
             "name": "entries written",
-            "value": `${commaFormatter(validResultsWritten)}`,
+            "value": "-",
             "inline": true
           },
           {
             "name": "new rows inserted",
-            "value": `\`${commaFormatter(totalNewRowsInserted)}\``,
+            "value": "-",
             "inline": true
           },
           {
             "name": "failed outlink inserts",
-            "value": `\`${commaFormatter(totalFailedOutlinkInserts)}\``,
+            "value": "-",
             "inline": true
           },
           {
@@ -367,7 +336,7 @@ process.on("SIGTERM", () => {
           },
           {
             "name": "Status",
-            "value": `🟠 Processing: ${completedChunks}/${fetchChunks.length} chunks complete`,
+            "value": `🟠 HTTP Progress: ${chunkIndex + 1}/${fetchChunks.length} chunks`,
             "inline": false
           }
         ],
@@ -381,14 +350,13 @@ process.on("SIGTERM", () => {
         await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, progressEmbed, "DB Stats Logger");
       }
 
-      return chunkResults;
-    });
+      // Small delay between chunks to be nice to the server
+      if (chunkIndex < fetchChunks.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
 
-    // Wait for all chunks to complete
-    const allChunkResults = await Promise.all(chunkPromises);
-    allResults = allChunkResults.flat();
-
-    // Filter and count all results for final statistics
+    // Filter and write all results in one large batch
     const validResults = allResults.filter(
       (result) =>
         !!result &&
@@ -397,21 +365,16 @@ process.on("SIGTERM", () => {
         Array.isArray(result.data.outlinks)
     );
 
-    const batchEnd = performance.now();
-    console.log(
-      `Batch with size ${rowsToProcess.length} processed in ${Math.round(
-        batchEnd - batchStart
-      )}ms (concurrent processing)`
-    );
+    const dbWriteStart = performance.now();
 
-    // Final embed - Stage 4: Completed
-    const completedEmbed = {
-      "title": "Batch Completed (Concurrent)",
-      "description": null,
-      "color": 65280, // Green
+    // Update embed - Stage 3: Writing to database
+    const writingEmbed = {
+      "title": "Batch Writing to Database",
+      "description": `Processing ${rowsToProcess.length} entries`,
+      "color": 255, // Blue
       "fields": [
         {
-          "name": "starting node", 
+          "name": "starting node",
           "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
           "inline": true
         },
@@ -432,7 +395,7 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "http fetch time",
-          "value": "concurrent",
+          "value": `${formatTime(dbWriteStart - efEnd)} (${Math.round(dbWriteStart - efEnd)}ms)`,
           "inline": true
         },
         {
@@ -442,12 +405,130 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "db update time",
-          "value": `${formatTime(totalDbUpdateTime)} (${Math.round(totalDbUpdateTime)}ms)`,
+          "value": "-",
           "inline": true
         },
         {
           "name": "db insert time",
-          "value": `${formatTime(totalDbInsertTime)} (${Math.round(totalDbInsertTime)}ms)`,
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "Total time",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "concurrency",
+          "value": `${commaFormatter(CONCURRENCY_LEVEL)}`,
+          "inline": true
+        },
+        {
+          "name": "db batch size",
+          "value": `${commaFormatter(DB_BATCH_SIZE)}`,
+          "inline": true
+        },
+        {
+          "name": "entries written",
+          "value": `${commaFormatter(validResults.length)}`,
+          "inline": true
+        },
+        {
+          "name": "new rows inserted",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "failed outlink inserts",
+          "value": "-",
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "Status",
+          "value": "🔵 Writing to database...",
+          "inline": false
+        }
+      ],
+      "timestamp": new Date().toISOString(),
+      "footer": {
+        "text": `Started: ${batchStartTime.toLocaleTimeString()} ET`
+      }
+    };
+
+    if (webhookMessageId) {
+      await updateWebhook(process.env.DISCORD_WEBHOOK_URL, webhookMessageId, writingEmbed, "DB Stats Logger");
+    }
+
+    let newRowsInserted = 0;
+    let failedOutlinkInserts = 0;
+    let dbUpdateTime = 0;
+    let dbInsertTime = 0;
+    if (validResults.length > 0) {
+      console.log(`Writing ${validResults.length} valid results to database...`);
+      const writeResult = batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
+      // Destructure new rows inserted, failed outlink insert count, and timing info
+      newRowsInserted = writeResult.newRowsInserted;
+      failedOutlinkInserts = writeResult.failedOutlinkInserts;
+      dbUpdateTime = writeResult.updateTime;
+      dbInsertTime = writeResult.insertTime;
+    }
+
+    const batchEnd = performance.now();
+    console.log(
+      `Batch with size ${rowsToProcess.length} processed in ${Math.round(
+        batchEnd - batchStart
+      )}ms`
+    );
+
+    // Final embed - Stage 4: Completed
+    const completedEmbed = {
+      "title": "Batch Completed",
+      "description": null,
+      "color": 65280, // Green
+      "fields": [
+        {
+          "name": "starting node",
+          "value": `\`${decodeURIComponent(rowsToProcess[0].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "ending node",
+          "value": `\`${decodeURIComponent(rowsToProcess[rowsToProcess.length - 1].url)}\``,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db fetch time",
+          "value": `${formatTime(efEnd - efStart)} (${Math.round(efEnd - efStart)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "http fetch time",
+          "value": `${formatTime(dbWriteStart - efEnd)} (${Math.round(dbWriteStart - efEnd)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "** **",
+          "value": "** **",
+          "inline": true
+        },
+        {
+          "name": "db update time",
+          "value": `${formatTime(dbUpdateTime)} (${Math.round(dbUpdateTime)}ms)`,
+          "inline": true
+        },
+        {
+          "name": "db insert time",
+          "value": `${formatTime(dbInsertTime)} (${Math.round(dbInsertTime)}ms)`,
           "inline": true
         },
         {
@@ -467,17 +548,17 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "entries written",
-          "value": `${commaFormatter(validResultsWritten)}`,
+          "value": `${commaFormatter(validResults.length)}`,
           "inline": true
         },
         {
           "name": "new rows inserted",
-          "value": `\`${commaFormatter(totalNewRowsInserted)}\``,
+          "value": `\`${commaFormatter(newRowsInserted)}\``,
           "inline": true
         },
         {
           "name": "failed outlink inserts",
-          "value": `\`${commaFormatter(totalFailedOutlinkInserts)}\``,
+          "value": `\`${commaFormatter(failedOutlinkInserts)}\``,
           "inline": true
         },
         {
@@ -487,7 +568,7 @@ process.on("SIGTERM", () => {
         },
         {
           "name": "Status",
-          "value": "✅ Completed successfully (concurrent)",
+          "value": "✅ Completed successfully",
           "inline": false
         }
       ],
