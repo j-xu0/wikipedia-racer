@@ -183,9 +183,9 @@ async fn get_links(
     State(state): State<AppState>,
     Query(params): Query<PageQuery>,
 ) -> Result<Json<WikiResponse>, (StatusCode, String)> {
-    // Wrap the entire request processing in a timeout (25 seconds to ensure we respond before client timeout)
-    let result = timeout(Duration::from_secs(25), async {
-        let total_start = Instant::now();
+    // Wrap the entire request processing in a timeout (60 seconds)
+    let result = timeout(Duration::from_secs(60), async {
+        // let total_start = Instant::now();
         
         if params.page.is_empty() {
             return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
@@ -255,8 +255,8 @@ async fn get_links(
             }
         }
         
-        let total_end = Instant::now();
-        
+        // let total_end = Instant::now();
+
         // println!(
         //     "tTotal: {}ms | count: {} | page: {}",
         //     total_end.duration_since(total_start).as_millis(),
@@ -274,7 +274,7 @@ async fn get_links(
     match result {
         Ok(response) => response,
         Err(_) => {
-            eprintln!("[get_links] Request timed out after 25 seconds for page '{}'", params.page);
+            eprintln!("[get_links] Request timed out after 60 seconds for page '{}'", params.page);
             Err((StatusCode::GATEWAY_TIMEOUT, "Request processing timed out. Please try again with a simpler page.".to_string()))
         }
     }
@@ -284,8 +284,8 @@ async fn get_title(
     State(state): State<AppState>,
     Query(params): Query<PageQuery>,
 ) -> Result<Json<TitleResponse>, (StatusCode, String)> {
-    // Wrap the entire request processing in a timeout (25 seconds to ensure we respond before client timeout)
-    let result = timeout(Duration::from_secs(25), async {
+    // Wrap the entire request processing in a timeout (60 seconds)
+    let result = timeout(Duration::from_secs(60), async {
         if params.page.is_empty() {
             return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
         }
@@ -340,7 +340,7 @@ async fn get_title(
     match result {
         Ok(response) => response,
         Err(_) => {
-            eprintln!("[get_title] Request timed out after 25 seconds for page '{}'", params.page);
+            eprintln!("[get_title] Request timed out after 60 seconds for page '{}'", params.page);
             Err((StatusCode::GATEWAY_TIMEOUT, "Request processing timed out. Please try again with a simpler page.".to_string()))
         }
     }
@@ -348,11 +348,11 @@ async fn get_title(
 
 #[tokio::main]
 async fn main() {
-    // Create optimized HTTP client with aggressive timeouts to fit within 30s client timeout
+    // Create HTTP client with longer timeouts for 60s overall timeout
     let client = reqwest::Client::builder()
         .pool_max_idle_per_host(5)  // Reduced from 10 to be more conservative
         .pool_idle_timeout(Duration::from_secs(30))  // Shorter timeout to free up connections
-        .timeout(Duration::from_secs(15))  // Reduced from 30s to allow time for retries within 25s limit
+        .timeout(Duration::from_secs(45))  // Increased to 45s to allow time within 60s limit
         .tcp_keepalive(Duration::from_secs(60))
         .tcp_nodelay(true)
         .user_agent("WikiMapAPI/1.0 (Respectful bot; contact@example.com)") // Identify your bot
