@@ -278,12 +278,12 @@ async fn get_links(
         
         let total_end = Instant::now();
         
-        println!(
-            "tTotal: {}ms | count: {} | page: {}",
-            total_end.duration_since(total_start).as_millis(),
-            links_set.len(),
-            params.page
-        );
+        // println!(
+        //     "tTotal: {}ms | count: {} | page: {}",
+        //     total_end.duration_since(total_start).as_millis(),
+        //     links_set.len(),
+        //     params.page
+        // );
 
         Ok(Json(WikiResponse {
             title: wiki_response.parse.title,
