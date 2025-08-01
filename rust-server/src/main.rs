@@ -106,98 +106,77 @@ struct WikiErrorDetails {
     info: String,
 }
 
-// Helper function to make Wikipedia API requests with retry logic and exponential backoff
+// Helper function to make Wikipedia API requests - forward errors immediately
 async fn make_wikipedia_request(
     client: &reqwest::Client,
     url: &str,
     page: &str,
-    max_retries: u32,
 ) -> Result<String, (StatusCode, String)> {
-    let mut retry_count = 0;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| {
+            let error_msg = e.to_string();
+            eprintln!("[make_wikipedia_request] HTTP request failed for page '{}': {}", page, e);
+            
+            // Special handling for different error types
+            if error_msg.contains("Too many open files") || error_msg.contains("os error 24") {
+                eprintln!("[make_wikipedia_request] WARNING: System has reached file descriptor limit. Consider reducing concurrent requests or increasing ulimit.");
+                (StatusCode::SERVICE_UNAVAILABLE, "Server temporarily overloaded. Please try again later.".to_string())
+            } else if error_msg.contains("dns error") || error_msg.contains("os error 22") {
+                eprintln!("[make_wikipedia_request] WARNING: DNS resolution failed. This might be a temporary network issue.");
+                (StatusCode::BAD_GATEWAY, "DNS resolution failed. Please try again later.".to_string())
+            } else if error_msg.contains("timeout") {
+                eprintln!("[make_wikipedia_request] WARNING: Request timed out.");
+                (StatusCode::GATEWAY_TIMEOUT, "Request timed out. Please try again.".to_string())
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
+            }
+        })?;
+
+    let status = response.status();
     
-    loop {
-        let response = client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| {
-                let error_msg = e.to_string();
-                eprintln!("[make_wikipedia_request] HTTP request failed for page '{}' (attempt {}): {}", page, retry_count + 1, e);
-                
-                // Special handling for different error types
-                if error_msg.contains("Too many open files") || error_msg.contains("os error 24") {
-                    eprintln!("[make_wikipedia_request] WARNING: System has reached file descriptor limit. Consider reducing concurrent requests or increasing ulimit.");
-                    (StatusCode::SERVICE_UNAVAILABLE, "Server temporarily overloaded. Please try again later.".to_string())
-                } else if error_msg.contains("dns error") || error_msg.contains("os error 22") {
-                    eprintln!("[make_wikipedia_request] WARNING: DNS resolution failed. This might be a temporary network issue.");
-                    (StatusCode::BAD_GATEWAY, "DNS resolution failed. Please try again later.".to_string())
-                } else if error_msg.contains("timeout") {
-                    eprintln!("[make_wikipedia_request] WARNING: Request timed out.");
-                    (StatusCode::GATEWAY_TIMEOUT, "Request timed out. Please try again.".to_string())
-                } else {
-                    (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to fetch data: {}", e))
-                }
-            })?;
-
-        let status = response.status();
+    // Check if response is successful
+    if !status.is_success() {
+        eprintln!("[make_wikipedia_request] Wikipedia API returned {} for page '{}'", status, page);
         
-        // Handle rate limiting with exponential backoff (reduced delays due to timeout constraint)
-        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            if retry_count >= max_retries {
-                eprintln!("[make_wikipedia_request] Max retries ({}) exceeded for page '{}' due to rate limiting", max_retries, page);
+        // Forward specific status codes instead of always returning 500
+        match status {
+            reqwest::StatusCode::NOT_FOUND => {
+                return Err((StatusCode::NOT_FOUND, format!("Wikipedia page not found: {}", page)));
+            },
+            reqwest::StatusCode::TOO_MANY_REQUESTS => {
                 return Err((StatusCode::TOO_MANY_REQUESTS, "Rate limited by Wikipedia API. Please try again later.".to_string()));
-            }
-            
-            // Reduced exponential backoff: 1s, 2s, 4s (faster retries due to timeout constraint)
-            let delay_seconds = 2_u64.pow(retry_count);
-            eprintln!("[make_wikipedia_request] Rate limited for page '{}'. Retrying in {}s (attempt {}/{})", page, delay_seconds, retry_count + 1, max_retries + 1);
-            sleep(Duration::from_secs(delay_seconds)).await;
-            retry_count += 1;
-            continue;
-        }
-        
-        // Check if response is successful
-        if !status.is_success() {
-            eprintln!("[make_wikipedia_request] Wikipedia API returned {} for page '{}'", status, page);
-            
-            // Forward specific status codes instead of always returning 500
-            match status {
-                reqwest::StatusCode::NOT_FOUND => {
-                    return Err((StatusCode::NOT_FOUND, format!("Wikipedia page not found: {}", page)));
-                },
-                reqwest::StatusCode::TOO_MANY_REQUESTS => {
-                    // This should have been handled above, but just in case
-                    return Err((StatusCode::TOO_MANY_REQUESTS, "Rate limited by Wikipedia API. Please try again later.".to_string()));
-                },
-                reqwest::StatusCode::BAD_REQUEST => {
-                    return Err((StatusCode::BAD_REQUEST, format!("Bad request to Wikipedia API for page: {}", page)));
-                },
-                reqwest::StatusCode::FORBIDDEN => {
-                    return Err((StatusCode::FORBIDDEN, "Access forbidden by Wikipedia API.".to_string()));
-                },
-                reqwest::StatusCode::SERVICE_UNAVAILABLE => {
-                    return Err((StatusCode::SERVICE_UNAVAILABLE, "Wikipedia API temporarily unavailable.".to_string()));
-                },
-                reqwest::StatusCode::GATEWAY_TIMEOUT => {
-                    return Err((StatusCode::GATEWAY_TIMEOUT, "Wikipedia API timeout.".to_string()));
-                },
-                _ => {
-                    return Err((StatusCode::BAD_GATEWAY, format!("Wikipedia API error ({}): {}", status.as_u16(), status.canonical_reason().unwrap_or("Unknown error"))));
-                }
+            },
+            reqwest::StatusCode::BAD_REQUEST => {
+                return Err((StatusCode::BAD_REQUEST, format!("Bad request to Wikipedia API for page: {}", page)));
+            },
+            reqwest::StatusCode::FORBIDDEN => {
+                return Err((StatusCode::FORBIDDEN, "Access forbidden by Wikipedia API.".to_string()));
+            },
+            reqwest::StatusCode::SERVICE_UNAVAILABLE => {
+                return Err((StatusCode::SERVICE_UNAVAILABLE, "Wikipedia API temporarily unavailable.".to_string()));
+            },
+            reqwest::StatusCode::GATEWAY_TIMEOUT => {
+                return Err((StatusCode::GATEWAY_TIMEOUT, "Wikipedia API timeout.".to_string()));
+            },
+            _ => {
+                return Err((StatusCode::BAD_GATEWAY, format!("Wikipedia API error ({}): {}", status.as_u16(), status.canonical_reason().unwrap_or("Unknown error"))));
             }
         }
-
-        // Successfully got response
-        let response_text = response
-            .text()
-            .await
-            .map_err(|e| {
-                eprintln!("[make_wikipedia_request] Failed to read response text for page '{}': {}", page, e);
-                (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e))
-            })?;
-            
-        return Ok(response_text);
     }
+
+    // Successfully got response
+    let response_text = response
+        .text()
+        .await
+        .map_err(|e| {
+            eprintln!("[make_wikipedia_request] Failed to read response text for page '{}': {}", page, e);
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to read response: {}", e))
+        })?;
+        
+    Ok(response_text)
 }
 
 async fn get_links(
@@ -232,8 +211,8 @@ async fn get_links(
             sleep(Duration::from_millis(100)).await; // Wait 100ms and try again
         }
         
-        // Use retry logic with exponential backoff (reduced retries due to timeout constraint)
-        let response_text = make_wikipedia_request(&state.client, &url, &params.page, 2).await?;
+        // Make Wikipedia API request (no retries - forward errors immediately)
+        let response_text = make_wikipedia_request(&state.client, &url, &params.page).await?;
 
         // Try to parse as error first
         if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
@@ -331,8 +310,8 @@ async fn get_title(
             sleep(Duration::from_millis(100)).await; // Wait 100ms and try again
         }
         
-        // Use retry logic with exponential backoff (reduced retries due to timeout constraint)
-        let response_text = make_wikipedia_request(&state.client, &url, &params.page, 2).await?;
+        // Make Wikipedia API request (no retries - forward errors immediately)
+        let response_text = make_wikipedia_request(&state.client, &url, &params.page).await?;
 
         // Try to parse as error first
         if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
