@@ -71,10 +71,10 @@ async function processEntry(entryValue) {
     const response = await got(`${url}?page=${entryValue}`, { 
       responseType: 'json',
       timeout: {
-        request: 15000 // Lower timeout for faster failover
+        request: 30 * 1000 // Lower timeout for faster failover
       },
       retry: {
-        limit: 1, // Reduce retries for speed
+        limit: 2, // Reduce retries for speed
         methods: ['GET']
       },
       agent: {
