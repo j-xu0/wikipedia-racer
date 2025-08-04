@@ -7,9 +7,9 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::time::Instant;
 
-const BATCH_SIZE: i64 = 50_000;
-const NODES_MEMORY_SAFE_BATCH_SIZE: i64 = 20;
-const MEMORY_SAFE_BATCH_SIZE: i64 = 10;
+const BATCH_SIZE: i64 = 5_000; // Further reduced for lower memory usage
+const NODES_MEMORY_SAFE_BATCH_SIZE: i64 = 2; // Very frequent writes
+const MEMORY_SAFE_BATCH_SIZE: i64 = 1; // Write after every batch
 const FILTER_RELATIONSHIPS_TO_EXISTING_NODES: bool = true;
 
 struct CsvExporter {
@@ -90,7 +90,7 @@ impl CsvExporter {
         println!("Processing nodes...");
         let mut batch_index = 0;
         let mut processed_nodes = 0;
-        let mut nodes_buffer = String::with_capacity(1024 * 1024); // 1MB buffer
+        let mut nodes_buffer = String::with_capacity(128 * 1024); // 128KB buffer
 
         loop {
             let offset = batch_index * BATCH_SIZE;
@@ -103,37 +103,45 @@ impl CsvExporter {
                 })
                 .context("Failed to query nodes")?;
 
-            let mut batch_data = Vec::new();
+            let mut batch_size = 0;
+            let mut batch_empty = true;
+
+            // Process rows directly without storing in a vector to save memory
             for row in rows {
-                batch_data.push(row?);
+                batch_empty = false;
+                let (url, title) = row?;
+                nodes_buffer.push_str(&Self::escape_csv_field(&url));
+                nodes_buffer.push(',');
+                nodes_buffer.push_str(&Self::escape_csv_field(&title));
+                nodes_buffer.push('\n');
+                self.valid_node_urls.insert(url);
+                batch_size += 1;
             }
 
-            if batch_data.is_empty() {
+            if batch_empty {
                 break;
             }
 
-            // Build batch content
-            for (url, title) in &batch_data {
-                nodes_buffer.push_str(&Self::escape_csv_field(url));
-                nodes_buffer.push(',');
-                nodes_buffer.push_str(&Self::escape_csv_field(title));
-                nodes_buffer.push('\n');
-                self.valid_node_urls.insert(url.clone());
-            }
-
-            processed_nodes += batch_data.len();
+            processed_nodes += batch_size;
 
             // Write to file periodically to avoid memory issues
-            if batch_index % NODES_MEMORY_SAFE_BATCH_SIZE == 0 || batch_data.len() < BATCH_SIZE as usize {
+            if batch_index % NODES_MEMORY_SAFE_BATCH_SIZE == 0 || batch_size < BATCH_SIZE as usize {
                 if !nodes_buffer.is_empty() {
                     writer.write_all(nodes_buffer.as_bytes())?;
                     nodes_buffer.clear();
+                    nodes_buffer.shrink_to_fit(); // Release unused capacity
                 }
             }
 
-            // Progress reporting
+            // Progress reporting and explicit memory management
             if batch_index % 10 == 0 {
                 println!("Nodes processed: {} (batch {})", processed_nodes, batch_index + 1);
+                // Force buffer to release memory if it's getting large
+                if nodes_buffer.capacity() > 256 * 1024 { // If buffer > 256KB
+                    writer.write_all(nodes_buffer.as_bytes())?;
+                    nodes_buffer.clear();
+                    nodes_buffer.shrink_to_fit();
+                }
             }
 
             batch_index += 1;
@@ -166,7 +174,7 @@ impl CsvExporter {
         println!("Processing relationships...");
         let mut batch_index = 0;
         let mut processed_relationships = 0;
-        let mut relationships_buffer = String::with_capacity(1024 * 1024); // 1MB buffer
+        let mut relationships_buffer = String::with_capacity(128 * 1024); // 128KB buffer
 
         loop {
             let offset = batch_index * BATCH_SIZE;
@@ -179,19 +187,16 @@ impl CsvExporter {
                 })
                 .context("Failed to query relationships")?;
 
-            let mut batch_data = Vec::new();
+            let mut batch_size = 0;
+            let mut batch_empty = true;
+
+            // Process rows directly without storing in a vector to save memory
             for row in rows {
-                batch_data.push(row?);
-            }
-
-            if batch_data.is_empty() {
-                break;
-            }
-
-            // Build batch content
-            for (url, outlinks) in &batch_data {
-                let outlinks_arr = self.parse_outlinks(outlinks);
+                batch_empty = false;
+                let (url, outlinks) = row?;
+                let outlinks_arr = self.parse_outlinks(&outlinks);
                 if outlinks_arr.is_empty() {
+                    batch_size += 1;
                     continue;
                 }
 
@@ -199,26 +204,38 @@ impl CsvExporter {
                     if FILTER_RELATIONSHIPS_TO_EXISTING_NODES && !self.valid_node_urls.contains(&outlink_url) {
                         continue;
                     }
-                    relationships_buffer.push_str(&Self::escape_csv_field(url));
+                    relationships_buffer.push_str(&Self::escape_csv_field(&url));
                     relationships_buffer.push(',');
                     relationships_buffer.push_str(&Self::escape_csv_field(&outlink_url));
                     relationships_buffer.push_str(",LINKS_TO\n");
                 }
+                batch_size += 1;
             }
 
-            processed_relationships += batch_data.len();
+            if batch_empty {
+                break;
+            }
+
+            processed_relationships += batch_size;
 
             // Write to file periodically to avoid memory issues
-            if batch_index % MEMORY_SAFE_BATCH_SIZE == 0 || batch_data.len() < BATCH_SIZE as usize {
+            if batch_index % MEMORY_SAFE_BATCH_SIZE == 0 || batch_size < BATCH_SIZE as usize {
                 if !relationships_buffer.is_empty() {
                     writer.write_all(relationships_buffer.as_bytes())?;
                     relationships_buffer.clear();
+                    relationships_buffer.shrink_to_fit(); // Release unused capacity
                 }
             }
 
-            // Progress reporting
+            // Progress reporting and explicit memory management
             if batch_index % 10 == 0 {
                 println!("Relationships processed: {} (batch {})", processed_relationships, batch_index + 1);
+                // Force buffer to release memory if it's getting large
+                if relationships_buffer.capacity() > 256 * 1024 { // If buffer > 256KB
+                    writer.write_all(relationships_buffer.as_bytes())?;
+                    relationships_buffer.clear();
+                    relationships_buffer.shrink_to_fit();
+                }
             }
 
             batch_index += 1;
