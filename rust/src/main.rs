@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use csv::WriterBuilder;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -9,8 +8,8 @@ use std::path::Path;
 use std::time::Instant;
 
 const BATCH_SIZE: i64 = 50_000;
-const NODES_MEMORY_SAFE_BATCH_SIZE: usize = 20;
-const MEMORY_SAFE_BATCH_SIZE: usize = 10;
+const NODES_MEMORY_SAFE_BATCH_SIZE: i64 = 20;
+const MEMORY_SAFE_BATCH_SIZE: i64 = 10;
 const FILTER_RELATIONSHIPS_TO_EXISTING_NODES: bool = true;
 
 struct CsvExporter {
@@ -234,7 +233,7 @@ impl CsvExporter {
     async fn export_to_csv(&mut self, output_dir: &Path) -> Result<()> {
         let start_time = Instant::now();
 
-        let nodes_count = self.export_nodes(output_dir).await?;
+        let _nodes_count = self.export_nodes(output_dir).await?;
         let relationships_count = self.export_relationships(output_dir).await?;
 
         let execution_time = start_time.elapsed();
