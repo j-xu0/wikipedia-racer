@@ -62,7 +62,7 @@ async function exportToCSV() {
   const NODES_MEMORY_SAFE_BATCH_SIZE = 20; // Increased for better performance
 
   // Prepare the statement for better performance
-  const nodeStmt = db.prepare("SELECT url, title FROM entries WHERE url IS NOT NULL AND title IS NOT NULL AND (OUTLINKS IS NOT NULL AND OUTLINKS != '[]') ORDER BY id LIMIT ? OFFSET ?");
+  const nodeStmt = db.prepare("SELECT url, title FROM entries WHERE url IS NOT NULL AND title IS NOT NULL AND (OUTLINKS IS NOT NULL AND OUTLINKS != '[]') ORDER BY url LIMIT ? OFFSET ?");
 
   console.log('Processing nodes...');
   let batchIndex = 0;
@@ -125,7 +125,7 @@ async function exportToCSV() {
   let relationshipsBuffer = '';
 
   // Prepare the statement for better performance
-  const relationshipStmt = db.prepare("SELECT url, outlinks FROM entries WHERE outlinks IS NOT NULL AND outlinks != '[]' ORDER BY id LIMIT ? OFFSET ?");
+  const relationshipStmt = db.prepare("SELECT url, outlinks FROM entries WHERE outlinks IS NOT NULL AND outlinks != '[]' ORDER BY url LIMIT ? OFFSET ?");
 
   console.log('Processing relationships...');
   batchIndex = 0;
