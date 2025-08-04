@@ -126,7 +126,7 @@ impl CsvExporter {
             processed_nodes += batch_size;
 
             // Write to file periodically to avoid memory issues
-            if batch_index % NODES_MEMORY_SAFE_BATCH_SIZE == 0 || batch_size < BATCH_SIZE as usize {
+            if batch_index % WRITE_FREQUENCY == 0 || batch_size < BATCH_SIZE as usize {
                 if !nodes_buffer.is_empty() {
                     writer.write_all(nodes_buffer.as_bytes())?;
                     nodes_buffer.clear();
@@ -220,7 +220,7 @@ impl CsvExporter {
             processed_relationships += batch_size;
 
             // Write to file periodically to avoid memory issues
-            if batch_index % MEMORY_SAFE_BATCH_SIZE == 0 || batch_size < BATCH_SIZE as usize {
+            if batch_index % WRITE_FREQUENCY == 0 || batch_size < BATCH_SIZE as usize {
                 if !relationships_buffer.is_empty() {
                     writer.write_all(relationships_buffer.as_bytes())?;
                     relationships_buffer.clear();
@@ -401,7 +401,7 @@ impl CsvExporter {
         Ok(())
     }
 
-    async fn filter_relationships(&self, relationships_file_path: &Path) -> Result<()> {
+    async fn filter_relationships(&self, _relationships_file_path: &Path) -> Result<()> {
         println!("Filtering relationships to only include existing nodes...");
         
         // This is a simplified version - in practice you might want to do this
