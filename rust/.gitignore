@@ -1,0 +1,14 @@
+# Build artifacts
+/target/
+Cargo.lock
+
+# IDE files
+.vscode/
+.idea/
+
+# Generated CSV files
+*.csv
+
+# Backup files
+*.bak
+*~
