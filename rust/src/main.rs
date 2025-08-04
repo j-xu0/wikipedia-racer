@@ -94,7 +94,7 @@ impl CsvExporter {
 
         loop {
             let offset = batch_index * BATCH_SIZE;
-            let mut rows = stmt
+            let rows = stmt
                 .query_map([BATCH_SIZE, offset], |row| {
                     Ok((
                         row.get::<_, String>(0)?, // url
@@ -170,7 +170,7 @@ impl CsvExporter {
 
         loop {
             let offset = batch_index * BATCH_SIZE;
-            let mut rows = stmt
+            let rows = stmt
                 .query_map([BATCH_SIZE, offset], |row| {
                     Ok((
                         row.get::<_, String>(0)?, // url
