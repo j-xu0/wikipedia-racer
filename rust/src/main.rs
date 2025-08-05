@@ -17,7 +17,7 @@ impl CsvExporter {
     fn new(db_path: &Path) -> Result<Self> {
         let db = Connection::open_with_flags(
             db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .context("Failed to open database")?;
 
@@ -27,6 +27,7 @@ impl CsvExporter {
         db.pragma_update(None, "cache_size", 100_000)?; // Smaller cache
         db.pragma_update(None, "temp_store", "MEMORY")?;
         db.pragma_update(None, "mmap_size", 67108864)?; // 64MB memory map
+        db.pragma_update(None, "locking_mode", "NORMAL")?; // Ensure normal locking mode
 
         Ok(Self { db })
     }
@@ -175,8 +176,34 @@ async fn main() -> Result<()> {
         std::process::exit(1);
     }
 
-    let mut exporter = CsvExporter::new(db_path)
-        .context("Failed to create CSV exporter")?;
+    // Check if we can read the file
+    match std::fs::metadata(db_path) {
+        Ok(metadata) => {
+            if metadata.is_dir() {
+                eprintln!("Path is a directory, not a file: {}", db_path.display());
+                std::process::exit(1);
+            }
+            println!("Database file size: {} bytes", metadata.len());
+        }
+        Err(e) => {
+            eprintln!("Cannot access database file {}: {}", db_path.display(), e);
+            std::process::exit(1);
+        }
+    }
+
+    // Try to open the database with better error handling
+    let mut exporter = match CsvExporter::new(db_path) {
+        Ok(exporter) => exporter,
+        Err(e) => {
+            eprintln!("Failed to open database. This might be due to:");
+            eprintln!("1. Another process using the database");
+            eprintln!("2. File permissions issues");
+            eprintln!("3. Corrupted database file");
+            eprintln!("4. Insufficient disk space");
+            eprintln!("\nError details: {}", e);
+            std::process::exit(1);
+        }
+    };
 
     exporter.export_to_csv(output_dir).await
         .context("Failed to export CSV files")?;
