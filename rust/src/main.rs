@@ -31,7 +31,7 @@ impl CsvExporter {
         Ok(Self { db })
     }
 
-    fn parse_outlinks_minimal(&self, outlinks: &str) -> Vec<&str> {
+    fn parse_outlinks_minimal(&self, outlinks: &str) -> Vec<String> {
         if outlinks.is_empty() || outlinks == "[]" {
             return Vec::new();
         }
@@ -40,6 +40,7 @@ impl CsvExporter {
         if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(outlinks) {
             arr.iter()
                 .filter_map(|v| v.as_str())
+                .map(|s| s.to_string())
                 .collect()
         } else {
             Vec::new()
@@ -123,7 +124,7 @@ impl CsvExporter {
 
                 // Process and write relationships immediately
                 let outlinks_arr = self.parse_outlinks_minimal(&outlinks);
-                for &outlink_url in &outlinks_arr {
+                for outlink_url in &outlinks_arr {
                     Self::write_csv_field(&mut relationships_writer, &url, false)?;
                     Self::write_csv_field(&mut relationships_writer, outlink_url, false)?;
                     Self::write_csv_field(&mut relationships_writer, "LINKS_TO", true)?;
