@@ -15,20 +15,15 @@ struct CsvExporter {
 
 impl CsvExporter {
     fn new(db_path: &Path) -> Result<Self> {
-        let db = Connection::open_with_flags(
-            db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .context("Failed to open database")?;
+            let db = Connection::open_with_flags(
+                db_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .context("Failed to open database")?;
 
-        // Minimal database optimizations for ultra-low memory usage
-        db.pragma_update(None, "journal_mode", "OFF")?; // Disable journal for read-only
-        db.pragma_update(None, "synchronous", "OFF")?;
-        db.pragma_update(None, "cache_size", 100_000)?; // Smaller cache
-        db.pragma_update(None, "temp_store", "MEMORY")?;
-        db.pragma_update(None, "mmap_size", 67108864)?; // 64MB memory map
+            // Removed PRAGMA settings for compatibility
 
-        Ok(Self { db })
+            Ok(Self { db })
     }
 
     fn parse_outlinks_minimal(&self, outlinks: &str) -> Vec<String> {
