@@ -163,11 +163,17 @@ impl CsvExporter {
 #[tokio::main]
 async fn main() -> Result<()> {
     let db_path = Path::new("../node/entries.db");
-    let output_dir = Path::new(".");
+    let output_dir = Path::new("output"); // Change to desired output directory
 
     if !db_path.exists() {
         eprintln!("Database file not found: {}", db_path.display());
         std::process::exit(1);
+    }
+
+    // Create output directory if it does not exist
+    if !output_dir.exists() {
+        std::fs::create_dir_all(output_dir)
+            .context(format!("Failed to create output directory: {}", output_dir.display()))?;
     }
 
     let mut exporter = CsvExporter::new(db_path)
