@@ -84,10 +84,12 @@ impl CsvExporter {
         writeln!(relationships_writer, ":START_ID,:END_ID,:TYPE")?;
 
         // Stream processing with minimal memory usage
+        // NOTE: Previously we filtered to only rows with non-empty outlinks (AND outlinks IS NOT NULL AND outlinks != '[]').
+        // That excluded pages that have zero outlinks from nodes.csv. We now include all pages that simply
+        // have a url and title; relationship lines are only emitted when outlinks parse to non-empty.
         let mut stmt = self.db.prepare(
-            "SELECT url, title, outlinks FROM entries 
-             WHERE url IS NOT NULL AND title IS NOT NULL 
-             AND outlinks IS NOT NULL AND outlinks != '[]'
+            "SELECT url, title, outlinks FROM entries \
+             WHERE url IS NOT NULL AND title IS NOT NULL \
              ORDER BY rowid LIMIT ? OFFSET ?"
         )?;
 
