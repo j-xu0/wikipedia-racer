@@ -31,6 +31,10 @@
 
   let startEntrySelected = false;
   let endEntrySelected = false;
+
+  // Error toast state
+  let showErrorToast = false;
+  let errorToastMessage = "";
   // Use SvelteKit's API endpoints
   const url = "";
 
@@ -100,30 +104,73 @@
   async function fetchStartSuggestions(query: string): Promise<Suggestion[]> {
     if (query.length < 1) return []; // Don't fetch for empty queries
 
-    const suggestions = await fetch(
-      `/api/entries?query=${encodeURIComponent(query)}&start=true`
+    const response = await fetch(
+      `/api/search?q=${encodeURIComponent(query)}&limit=10`
     )
       .then((response) => response.json())
       .catch((error) => {
         console.error("Error fetching start suggestions:", error);
-        return [];
+        return { pages: [] };
       });
 
-    return suggestions;
+    // Map optimized API response to our suggestion format
+    return response.pages?.map((page: any) => ({
+      title: page.title,
+      url: page.key,
+      description: page.description
+    })) || [];
   }
   async function fetchEndSuggestions(query: string): Promise<Suggestion[]> {
     if (query.length < 1) return []; // Don't fetch for empty queries
 
-    const suggestions = await fetch(
-      `/api/entries?query=${encodeURIComponent(query)}&start=false`
+    const response = await fetch(
+      `/api/search?q=${encodeURIComponent(query)}&limit=10`
     )
       .then((response) => response.json())
       .catch((error) => {
         console.error("Error fetching end suggestions:", error);
-        return [];
+        return { pages: [] };
       });
 
-    return suggestions;
+    // Map optimized API response to our suggestion format
+    return response.pages?.map((page: any) => ({
+      title: page.title,
+      url: page.key,
+      description: page.description
+    })) || [];
+  }
+
+  // Function to verify if a node is a valid starting node in the database
+  async function verifyStartingNode(title: string): Promise<boolean> {
+    try {
+      const response = await fetch(
+        `/api/entries?query=${encodeURIComponent(title)}&start=true`
+      );
+
+      if (!response.ok) {
+        return false;
+      }
+
+      const suggestions = await response.json();
+      // Check if the exact title exists in the suggestions
+      return suggestions.some((suggestion: Suggestion) =>
+        (suggestion.title || suggestion).toLowerCase() === title.toLowerCase()
+      );
+    } catch (error) {
+      console.error('Error verifying starting node:', error);
+      return false;
+    }
+  }
+
+  // Function to show error toast
+  function displayErrorToast(message: string) {
+    errorToastMessage = message;
+    showErrorToast = true;
+    // Auto-hide after 5 seconds
+    setTimeout(() => {
+      showErrorToast = false;
+      errorToastMessage = "";
+    }, 5000);
   }
 
   // Debounced versions of the fetch functions (300ms delay)
@@ -162,14 +209,27 @@
     }
     error = null;
   }
-  function selectSuggestion(suggestion: Suggestion | string, type: "start" | "end") {
+  async function selectSuggestion(suggestion: Suggestion | string, type: "start" | "end") {
+    const title = typeof suggestion === 'string' ? suggestion : suggestion.title;
+
     if (type === "start") {
-      startEntry = typeof suggestion === 'string' ? suggestion : suggestion.title;
+      // Verify if the selected node is a valid starting node
+      const isValidStartingNode = await verifyStartingNode(title);
+
+      if (!isValidStartingNode) {
+        // Clear the field and show error toast
+        startEntry = "";
+        startEntrySelected = false;
+        displayErrorToast(`"${title}" is not a valid starting article in our database. Please select a different article.`);
+        return;
+      }
+
+      startEntry = title;
       showStartSuggestions = false;
       startEntrySelected = true;
     } else {
       // type === 'end'
-      endEntry = typeof suggestion === 'string' ? suggestion : suggestion.title;
+      endEntry = title;
       showEndSuggestions = false;
       endEntrySelected = true;
     }
@@ -292,6 +352,18 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
               </svg>
             </div>
+            {#if startEntrySelected}
+              <button
+                type="button"
+                class="absolute right-12 top-1/2 transform -translate-y-1/2 p-3 text-gray-400 hover:text-blue-500 transition-colors duration-200"
+                on:click={() => window.open(`https://en.wikipedia.org/wiki/${startEntry.replace(/\s+/g, '_')}`, '_blank')}
+                title="Open in new tab"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                </svg>
+              </button>
+            {/if}
             <button
               type="button"
               class="absolute right-3 top-1/2 transform -translate-y-1/2 px-3 py-1 bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 text-white rounded-lg transition-all duration-200 flex items-center justify-center min-w-[36px] h-8 text-sm font-medium shadow-lg disabled:opacity-70 disabled:cursor-not-allowed"
@@ -312,7 +384,7 @@
           </div>
         </div>
       {#if showStartSuggestions}
-        <ul class="absolute top-full left-0 right-0 bg-white dark:bg-gray-800 border-2 border-blue-200 dark:border-blue-800 max-h-60 overflow-y-auto z-10 list-none p-0 m-0 rounded-b-xl shadow-2xl">
+        <ul class="absolute top-full left-0 right-0 bg-white dark:bg-gray-800 border-2 border-blue-200 dark:border-blue-800 max-h-60 overflow-y-auto z-10 list-none p-0 m-0 rounded-b-xl shadow-2xl start-scrollbar">
           {#if isLoadingStartSuggestions}
             <li class="px-4 py-3 text-gray-500 dark:text-gray-400 italic text-center cursor-default flex items-center justify-center">
               <div class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-500 mr-2"></div>
@@ -322,7 +394,11 @@
             {#each startSuggestions as suggestion (suggestion)}
               <li on:click={() => selectSuggestion(suggestion, "start")} class="px-4 py-3 cursor-pointer hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 dark:hover:from-gray-700 dark:hover:to-gray-600 border-b border-gray-100 dark:border-gray-700 last:border-b-0 transition-all duration-200">
                 <div class="font-medium text-gray-900 dark:text-white">{suggestion.title || suggestion}</div>
-                {#if suggestion.url}<div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.url}</div>{/if}
+                {#if suggestion.description}
+                  <div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.description}</div>
+                {:else}
+                  <div class="text-sm text-gray-400 dark:text-gray-500 mt-1 italic">No description available.</div>
+                {/if}
               </li>
             {/each}
           {:else}
@@ -357,6 +433,18 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path>
               </svg>
             </div>
+            {#if endEntrySelected}
+              <button
+                type="button"
+                class="absolute right-12 top-1/2 transform -translate-y-1/2 p-3 text-gray-400 hover:text-blue-500 transition-colors duration-200"
+                on:click={() => window.open(`https://en.wikipedia.org/wiki/${endEntry.replace(/\s+/g, '_')}`, '_blank')}
+                title="Open in new tab"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
+                </svg>
+              </button>
+            {/if}
             <button
               type="button"
               class="absolute right-3 top-1/2 transform -translate-y-1/2 px-3 py-1 bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white rounded-lg transition-all duration-200 flex items-center justify-center min-w-[36px] h-8 text-sm font-medium shadow-lg disabled:opacity-70 disabled:cursor-not-allowed"
@@ -377,7 +465,7 @@
           </div>
         </div>
       {#if showEndSuggestions}
-        <ul class="absolute top-full left-0 right-0 bg-white dark:bg-gray-800 border-2 border-purple-200 dark:border-purple-800 max-h-60 overflow-y-auto z-10 list-none p-0 m-0 rounded-b-xl shadow-2xl">
+        <ul class="absolute top-full left-0 right-0 bg-white dark:bg-gray-800 border-2 border-purple-200 dark:border-purple-800 max-h-60 overflow-y-auto z-10 list-none p-0 m-0 rounded-b-xl shadow-2xl end-scrollbar">
           {#if isLoadingEndSuggestions}
             <li class="px-4 py-3 text-gray-500 dark:text-gray-400 italic text-center cursor-default flex items-center justify-center">
               <div class="animate-spin rounded-full h-5 w-5 border-b-2 border-purple-500 mr-2"></div>
@@ -387,7 +475,11 @@
             {#each endSuggestions as suggestion (suggestion)}
               <li on:click={() => selectSuggestion(suggestion, "end")} class="px-4 py-3 cursor-pointer hover:bg-gradient-to-r hover:from-purple-50 hover:to-pink-50 dark:hover:from-gray-700 dark:hover:to-gray-600 border-b border-gray-100 dark:border-gray-700 last:border-b-0 transition-all duration-200">
                 <div class="font-medium text-gray-900 dark:text-white">{suggestion.title || suggestion}</div>
-                {#if suggestion.url}<div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.url}</div>{/if}
+                {#if suggestion.description}
+                  <div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.description}</div>
+                {:else}
+                  <div class="text-sm text-gray-400 dark:text-gray-500 mt-1 italic">no desc</div>
+                {/if}
               </li>
             {/each}
           {:else}
@@ -529,6 +621,32 @@
     </div>
   {/if}
 
+  <!-- Error Toast -->
+  {#if showErrorToast}
+    <div class="fixed top-4 right-4 z-50 max-w-sm">
+      <div class="bg-red-50 dark:bg-red-900/20 border-2 border-red-200 dark:border-red-800 rounded-xl p-4 shadow-lg">
+        <div class="flex items-start">
+          <div class="flex-shrink-0">
+            <svg class="w-5 h-5 text-red-600 dark:text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+          </div>
+          <div class="ml-3 flex-1">
+            <p class="text-red-800 dark:text-red-300 font-medium text-sm">{errorToastMessage}</p>
+          </div>
+          <button
+            on:click={() => showErrorToast = false}
+            class="ml-3 flex-shrink-0 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
+
   <!-- Footer -->
   <footer class="mt-16 pt-8 border-t border-gray-200 dark:border-gray-700">
     <div class="text-center text-gray-600 dark:text-gray-400">
@@ -537,4 +655,70 @@
     </div>
   </footer>
 </div>
+
+<style>
+  /* Custom scrollbars for suggestion dropdowns */
+  :global(.start-scrollbar) {
+    /* Firefox */
+    scrollbar-width: thin;
+    scrollbar-color: #60a5fa #eff6ff; /* thumb track */
+  }
+  :global(.start-scrollbar::-webkit-scrollbar) {
+    width: 10px;
+  }
+  :global(.start-scrollbar::-webkit-scrollbar-track) {
+    background: #eff6ff; /* blue-50 */
+    border-radius: 0 0 0.75rem 0.75rem; /* match rounded-b-xl */
+  }
+  :global(.start-scrollbar::-webkit-scrollbar-thumb) {
+    background: linear-gradient(180deg, #60a5fa, #3b82f6); /* blue-400 -> blue-500 */
+    border-radius: 9999px;
+    border: 2px solid #eff6ff;
+  }
+  :global(.start-scrollbar::-webkit-scrollbar-thumb:hover) {
+    background: linear-gradient(180deg, #3b82f6, #2563eb); /* blue-500 -> blue-600 */
+  }
+
+  :global(.end-scrollbar) {
+    /* Firefox */
+    scrollbar-width: thin;
+    scrollbar-color: #c084fc #faf5ff; /* thumb track */
+  }
+  :global(.end-scrollbar::-webkit-scrollbar) {
+    width: 10px;
+  }
+  :global(.end-scrollbar::-webkit-scrollbar-track) {
+    background: #faf5ff; /* purple-50 */
+    border-radius: 0 0 0.75rem 0.75rem;
+  }
+  :global(.end-scrollbar::-webkit-scrollbar-thumb) {
+    background: linear-gradient(180deg, #c084fc, #a855f7); /* purple-400 -> purple-500 */
+    border-radius: 9999px;
+    border: 2px solid #faf5ff;
+  }
+  :global(.end-scrollbar::-webkit-scrollbar-thumb:hover) {
+    background: linear-gradient(180deg, #a855f7, #9333ea); /* purple-500 -> purple-600 */
+  }
+
+  /* Dark mode adjustments */
+  :global(.dark .start-scrollbar) {
+    scrollbar-color: #60a5fa #0b1220; /* blue thumb on dark track */
+  }
+  :global(.dark .start-scrollbar::-webkit-scrollbar-track) {
+    background: #0b1220; /* deep slate */
+  }
+  :global(.dark .start-scrollbar::-webkit-scrollbar-thumb) {
+    border-color: #0b1220;
+  }
+
+  :global(.dark .end-scrollbar) {
+    scrollbar-color: #c084fc #111827; /* purple thumb on dark track */
+  }
+  :global(.dark .end-scrollbar::-webkit-scrollbar-track) {
+    background: #111827; /* gray-900 */
+  }
+  :global(.dark .end-scrollbar::-webkit-scrollbar-thumb) {
+    border-color: #111827;
+  }
+</style>
 
