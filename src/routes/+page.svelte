@@ -2,6 +2,7 @@
   interface Suggestion {
     title: string;
     url?: string;
+  description?: string;
   }
 
   interface PathEntry {
@@ -35,19 +36,17 @@
   // Error toast state
   let showErrorToast = false;
   let errorToastMessage = "";
-  // Use SvelteKit's API endpoints
-  const url = "";
 
   // Debounce utility function for async functions
   function debounce<T extends (...args: any[]) => Promise<any>>(func: T, wait: number): T {
-    let timeout: number | null = null;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
     return function executedFunction(...args: Parameters<T>) {
       return new Promise<Awaited<ReturnType<T>>>((resolve, reject) => {
         const later = () => {
-          if (timeout) clearTimeout(timeout);
+          if (timeout) clearTimeout(timeout as any);
           func(...args).then(resolve).catch(reject);
         };
-        if (timeout) clearTimeout(timeout);
+        if (timeout) clearTimeout(timeout as any);
         timeout = setTimeout(later, wait);
       });
     } as T;
@@ -140,24 +139,28 @@
     })) || [];
   }
 
-  // Function to verify if a node is a valid starting node in the database
+  // Function to verify if a node exists in the database via dedicated endpoint
   async function verifyStartingNode(title: string): Promise<boolean> {
     try {
-      const response = await fetch(
-        `/api/entries?query=${encodeURIComponent(title)}&start=true`
-      );
-
-      if (!response.ok) {
-        return false;
-      }
-
-      const suggestions = await response.json();
-      // Check if the exact title exists in the suggestions
-      return suggestions.some((suggestion: Suggestion) =>
-        (suggestion.title || suggestion).toLowerCase() === title.toLowerCase()
-      );
+      const response = await fetch(`/api/verify?title=${encodeURIComponent(title)}&start=true`);
+      if (!response.ok) return false;
+      const data = await response.json();
+      return !!data.exists;
     } catch (error) {
       console.error('Error verifying starting node:', error);
+      return false;
+    }
+  }
+
+  // Function to verify if an end node exists (has inbound links)
+  async function verifyEndingNode(title: string): Promise<boolean> {
+    try {
+      const response = await fetch(`/api/verify?title=${encodeURIComponent(title)}&start=false`);
+      if (!response.ok) return false;
+      const data = await response.json();
+      return !!data.exists;
+    } catch (error) {
+      console.error('Error verifying ending node:', error);
       return false;
     }
   }
@@ -229,6 +232,15 @@
       startEntrySelected = true;
     } else {
       // type === 'end'
+      const isValidEndingNode = await verifyEndingNode(title);
+
+      if (!isValidEndingNode) {
+        endEntry = "";
+        endEntrySelected = false;
+        displayErrorToast(`"${title}" is not a valid target article in our database. Please select a different article.`);
+        return;
+      }
+
       endEntry = title;
       showEndSuggestions = false;
       endEntrySelected = true;
@@ -352,12 +364,13 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
               </svg>
             </div>
-            {#if startEntrySelected}
+      {#if startEntrySelected}
               <button
                 type="button"
                 class="absolute right-12 top-1/2 transform -translate-y-1/2 p-3 text-gray-400 hover:text-blue-500 transition-colors duration-200"
                 on:click={() => window.open(`https://en.wikipedia.org/wiki/${startEntry.replace(/\s+/g, '_')}`, '_blank')}
                 title="Open in new tab"
+        aria-label="Open start article in new tab"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
@@ -392,13 +405,15 @@
             </li>
           {:else if startSuggestions.length > 0}
             {#each startSuggestions as suggestion (suggestion)}
-              <li on:click={() => selectSuggestion(suggestion, "start")} class="px-4 py-3 cursor-pointer hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 dark:hover:from-gray-700 dark:hover:to-gray-600 border-b border-gray-100 dark:border-gray-700 last:border-b-0 transition-all duration-200">
-                <div class="font-medium text-gray-900 dark:text-white">{suggestion.title || suggestion}</div>
-                {#if suggestion.description}
-                  <div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.description}</div>
-                {:else}
-                  <div class="text-sm text-gray-400 dark:text-gray-500 mt-1 italic">No description available.</div>
-                {/if}
+              <li class="px-0 py-0 border-b border-gray-100 dark:border-gray-700 last:border-b-0">
+                <button type="button" class="w-full text-left px-4 py-3 hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 dark:hover:from-gray-700 dark:hover:to-gray-600 transition-all duration-200" on:click={() => selectSuggestion(suggestion, "start")} aria-label={`Select ${suggestion.title} as start`}>
+                  <div class="font-medium text-gray-900 dark:text-white">{suggestion.title || suggestion}</div>
+                  {#if suggestion.description}
+                    <div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.description}</div>
+                  {:else}
+                    <div class="text-sm text-gray-400 dark:text-gray-500 mt-1 italic">No description available.</div>
+                  {/if}
+                </button>
               </li>
             {/each}
           {:else}
@@ -433,12 +448,13 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path>
               </svg>
             </div>
-            {#if endEntrySelected}
+      {#if endEntrySelected}
               <button
                 type="button"
                 class="absolute right-12 top-1/2 transform -translate-y-1/2 p-3 text-gray-400 hover:text-blue-500 transition-colors duration-200"
                 on:click={() => window.open(`https://en.wikipedia.org/wiki/${endEntry.replace(/\s+/g, '_')}`, '_blank')}
                 title="Open in new tab"
+        aria-label="Open target article in new tab"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path>
@@ -473,13 +489,15 @@
             </li>
           {:else if endSuggestions.length > 0}
             {#each endSuggestions as suggestion (suggestion)}
-              <li on:click={() => selectSuggestion(suggestion, "end")} class="px-4 py-3 cursor-pointer hover:bg-gradient-to-r hover:from-purple-50 hover:to-pink-50 dark:hover:from-gray-700 dark:hover:to-gray-600 border-b border-gray-100 dark:border-gray-700 last:border-b-0 transition-all duration-200">
-                <div class="font-medium text-gray-900 dark:text-white">{suggestion.title || suggestion}</div>
-                {#if suggestion.description}
-                  <div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.description}</div>
-                {:else}
-                  <div class="text-sm text-gray-400 dark:text-gray-500 mt-1 italic">no desc</div>
-                {/if}
+              <li class="px-0 py-0 border-b border-gray-100 dark:border-gray-700 last:border-b-0">
+                <button type="button" class="w-full text-left px-4 py-3 hover:bg-gradient-to-r hover:from-purple-50 hover:to-pink-50 dark:hover:from-gray-700 dark:hover:to-gray-600 transition-all duration-200" on:click={() => selectSuggestion(suggestion, "end")} aria-label={`Select ${suggestion.title} as target`}>
+                  <div class="font-medium text-gray-900 dark:text-white">{suggestion.title || suggestion}</div>
+                  {#if suggestion.description}
+                    <div class="text-sm text-gray-500 dark:text-gray-400 mt-1">{suggestion.description}</div>
+                  {:else}
+                    <div class="text-sm text-gray-400 dark:text-gray-500 mt-1 italic">no desc</div>
+                  {/if}
+                </button>
               </li>
             {/each}
           {:else}
@@ -637,6 +655,7 @@
           <button
             on:click={() => showErrorToast = false}
             class="ml-3 flex-shrink-0 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200"
+            aria-label="Close error notification"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>

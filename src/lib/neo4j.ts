@@ -15,11 +15,6 @@ export interface PathResult {
   paths: PathEntry[][];
 }
 
-export interface NodeEntry {
-  title: string;
-  url: string;
-}
-
 export async function getPath(
   startingEntry: string,
   endingEntry: string
@@ -50,71 +45,9 @@ export async function getPath(
   }
 }
 
-export async function getStartingNodes(
-  limit: number,
-  query?: string
-): Promise<NodeEntry[]> {
-  const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
+// Removed unused getStartingNodes/getEndingNodes helpers
 
-  let res;
-  if (query) {
-    res = await driver.executeQuery(`
-      CALL db.index.fulltext.queryNodes("urlAndTitleIndex", "${query}") YIELD node, score
-      MATCH (node)-[:LINKS_TO]->()
-      RETURN DISTINCT node.title AS title, node.url AS url, score
-      ORDER BY score DESC
-      ${limit === 0 ? "" : `LIMIT ${limit}`}`);
-  } else {
-    res = await driver.executeQuery(`
-      MATCH (n)-[:LINKS_TO]->()
-      RETURN DISTINCT n.title AS title, n.url AS url
-      ${limit === 0 ? "" : `LIMIT ${limit}`}`);
-  }
-
-  const startingNodes = res.records.map((record) => ({
-    title: record.get("title"),
-    url: record.get("url")
-  }));
-
-  await driver.close();
-  return startingNodes;
-}
-
-export async function getEndingNodes(
-  limit: number,
-  query?: string
-): Promise<NodeEntry[]> {
-  const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
-
-  let res;
-  if (query) {
-    res = await driver.executeQuery(
-      `
-      CALL db.index.fulltext.queryNodes("urlAndTitleIndex", "${query}") YIELD node, score
-      MATCH ()-[:LINKS_TO]->(node)
-      RETURN DISTINCT node.title AS title, node.url AS url, score
-      ORDER BY score DESC
-      ${limit === 0 ? "" : `LIMIT ${limit}`}`
-    );
-  } else {
-    res = await driver.executeQuery(
-      `
-      MATCH ()-[:LINKS_TO]->(n)
-      RETURN DISTINCT n.title AS title, n.url AS url
-      ${limit === 0 ? "" : `LIMIT ${limit}`}`
-    );
-  }
-
-  const endingNodes = res.records.map((record) => ({
-    title: record.get("title"),
-    url: record.get("url")
-  }));
-
-  await driver.close();
-  return endingNodes;
-}
-
-export async function getRandomStartingNode(): Promise<string[]> {
+export async function getRandomStartingNode(): Promise<string> {
   const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
 
   const res = await driver.executeQuery(`
@@ -132,7 +65,7 @@ LIMIT 1`);
   return randomNode[0];
 }
 
-export async function getRandomEndingNode(): Promise<string[]> {
+export async function getRandomEndingNode(): Promise<string> {
   const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
 
   const res = await driver.executeQuery(`
@@ -148,4 +81,27 @@ LIMIT 1`);
 
   await driver.close();
   return randomNode[0];
+}
+
+// Verify a node exists appropriately for role:
+// - Start node: must have at least one outgoing relationship
+// - End node:   must have at least one incoming relationship
+export async function nodeExists(title: string, isStart: boolean): Promise<boolean> {
+  const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
+
+  try {
+    const query = isStart
+      ? 'MATCH (n:Entry {title: $title})-[:LINKS_TO]->() RETURN COUNT(n) > 0 AS exists'
+      : 'MATCH ()-[:LINKS_TO]->(n:Entry {title: $title}) RETURN COUNT(n) > 0 AS exists';
+
+    const res = await driver.executeQuery(query, { title });
+
+    if (res.records.length === 0) {
+      return false;
+    }
+    const exists = res.records[0].get('exists') as boolean;
+    return !!exists;
+  } finally {
+    await driver.close();
+  }
 }
