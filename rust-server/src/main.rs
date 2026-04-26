@@ -115,8 +115,12 @@ async fn get_links(
     // Check if response is successful
     if !response.status().is_success() {
         let status = response.status();
-        eprintln!("[get_links] Wikipedia API returned {} for page '{}'", status, params.page);
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error: {}", status)));
+        let status_code = status.as_u16();
+        eprintln!("[get_links] Wikipedia API returned {} for page '{}'. Headers: {:?}", status, params.page, response.headers());
+        if status_code == 403 {
+            return Err((StatusCode::FORBIDDEN, "Wikipedia access forbidden - likely rate limiting or missing User-Agent".to_string()));
+        }
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error {}: Check rate limits", status_code)));
     }
 
     let response_text = response
@@ -156,26 +160,40 @@ async fn get_links(
     
     for element in html.select(&state.link_selector) {
         if let Some(href) = element.value().attr("href") {
-            if href.len() > 6 
-                && href.as_bytes().starts_with(b"/wiki/") 
-                && !href.contains(':') 
-                && !href.contains('#') 
+            if href.len() > 6
+                && href.as_bytes().starts_with(b"/wiki/")
+                && !href.contains("File:")
             {
                 link_buffer.clear();
-                link_buffer.push_str(&href[6..]);
-                links_set.insert(link_buffer.clone());
+                let mut clean_href = href[6..].to_string();
+                
+                // Remove header jump (fragment after #)
+                if let Some(hash_pos) = clean_href.find('#') {
+                    clean_href = clean_href[..hash_pos].to_string();
+                }
+                
+                // Skip if cleaned link matches the current page title (use resolved title for accuracy)
+                if clean_href != wiki_response.parse.title {
+                    link_buffer.push_str(&clean_href);
+                    links_set.insert(link_buffer.clone());
+                    
+                    // Log skipped self-links for debugging
+                    if clean_href == params.page {
+                        // println!("[get_links] Skipped self-link: {} (matches requested page)", clean_href);
+                    }
+                }
             }
         }
     }
     
     let total_end = Instant::now();
     
-    println!(
-        "tTotal: {}ms | count: {} | page: {}",
-        total_end.duration_since(total_start).as_millis(),
-        links_set.len(),
-        params.page
-    );
+    // println!(
+    //     "tTotal: {}ms | count: {} | page: {}",
+    //     total_end.duration_since(total_start).as_millis(),
+    //     links_set.len(),
+    //     params.page
+    // );
 
     Ok(Json(WikiResponse {
         title: wiki_response.parse.title,
@@ -228,8 +246,12 @@ async fn get_title(
     // Check if response is successful
     if !response.status().is_success() {
         let status = response.status();
-        eprintln!("[get_title] Wikipedia API returned {} for page '{}'", status, params.page);
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error: {}", status)));
+        let status_code = status.as_u16();
+        eprintln!("[get_title] Wikipedia API returned {} for page '{}'. Headers: {:?}", status, params.page, response.headers());
+        if status_code == 403 {
+            return Err((StatusCode::FORBIDDEN, "Wikipedia access forbidden - likely rate limiting or missing User-Agent".to_string()));
+        }
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error {}: Check rate limits", status_code)));
     }
 
     let response_text = response
@@ -266,22 +288,28 @@ async fn get_title(
 
 #[tokio::main]
 async fn main() {
-    // Create optimized HTTP client with better connection management for high concurrency
+    // Create optimized HTTP client with proper headers to avoid Wikipedia 403 errors
     let client = reqwest::Client::builder()
         .pool_max_idle_per_host(10)  // Allow more idle connections per host
         .pool_idle_timeout(std::time::Duration::from_secs(90))  // Keep connections alive longer
         .timeout(std::time::Duration::from_secs(15))  // Reasonable timeout
         .tcp_keepalive(std::time::Duration::from_secs(75))
         .tcp_nodelay(true)
+        .default_headers({
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert(reqwest::header::USER_AGENT, "Wikirace-solver-API/1.0".parse().unwrap());
+            headers.insert(reqwest::header::ACCEPT, "application/json".parse().unwrap());
+            headers
+        })
         .build()
         .expect("Failed to create HTTP client");
 
     // Pre-compile CSS selector for better performance
     let link_selector = Selector::parse("a[href]").expect("Failed to parse CSS selector");
 
-    // Create semaphore to limit concurrent HTTP requests (prevents "too many open files")
-    // Allow up to 100 concurrent requests to Wikipedia API
-    let request_semaphore = Arc::new(Semaphore::new(100));
+    // Create semaphore to limit concurrent HTTP requests (prevents "too many open files" and respects Wikipedia rate limits)
+    // Use conservative limit of 5 concurrent requests to avoid 403 errors
+    let request_semaphore = Arc::new(Semaphore::new(5));
 
     let state = AppState {
         client,
