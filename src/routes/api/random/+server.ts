@@ -1,6 +1,6 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getRandomStartingNode, getRandomEndingNode } from '$lib/neo4j';
+import { getRandomTitle } from '$lib/server/graph';
 
 export const GET: RequestHandler = async ({ url }) => {
   const start = url.searchParams.get('start');
@@ -16,9 +16,7 @@ export const GET: RequestHandler = async ({ url }) => {
   }
 
   try {
-    const randomEntries = start === 'true'
-      ? await getRandomStartingNode()
-      : await getRandomEndingNode();
+    const randomEntries = await getRandomTitle(start === 'true');
 
     return json(randomEntries);
   } catch (err) {

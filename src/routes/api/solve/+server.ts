@@ -1,6 +1,6 @@
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getPath } from '$lib/neo4j';
+import { getPath } from '$lib/server/graph';
 
 export const GET: RequestHandler = async ({ url }) => {
   const start = url.searchParams.get('start');

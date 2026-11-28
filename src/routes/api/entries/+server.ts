@@ -19,10 +19,10 @@ export const GET: RequestHandler = async ({ url }) => {
 
     try {
       if (isStartingEntry === 'true') {
-        const startingNodes = await getStartingNodes(100, query);
+        const startingNodes = await getStartingNodes(query);
         return json(startingNodes);
       } else {
-        const endingNodes = await getEndingNodes(100, query);
+        const endingNodes = await getEndingNodes(query);
         return json(endingNodes);
       }
     } catch (err) {

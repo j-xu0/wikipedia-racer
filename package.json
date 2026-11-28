@@ -27,7 +27,9 @@
 		"vite": "^7.0.4"
 	},
 	"dependencies": {
+		"@duckdb/node-api": "^2.0.1-r.1",
 		"@types/node": "^24.3.0",
+		"cheerio": "^1.2.0",
 		"neo4j-driver": "^5.28.1"
 	}
 }

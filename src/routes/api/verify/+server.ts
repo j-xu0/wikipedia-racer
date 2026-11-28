@@ -1,5 +1,5 @@
 import { json, error } from '@sveltejs/kit';
-import { nodeExists } from '$lib/neo4j';
+import { nodeExists } from '$lib/server/graph';
 
 export const GET = async ({ url }: any) => {
   const title = url.searchParams.get('title');

@@ -45,7 +45,31 @@ export async function getPath(
   }
 }
 
-// Removed unused getStartingNodes/getEndingNodes helpers
+// The legacy /api/entries endpoint still uses the Neo4j full-text index.
+async function getEntries(query: string, isStart: boolean): Promise<PathEntry[]> {
+  const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
+  const relationship = isStart ? '(node)-[:LINKS_TO]->()' : '()-[:LINKS_TO]->(node)';
+
+  try {
+    const result = await driver.executeQuery(
+      `CALL db.index.fulltext.queryNodes("urlAndTitleIndex", $query) YIELD node, score
+       MATCH ${relationship}
+       RETURN DISTINCT node.title AS title, node.url AS url, score
+       ORDER BY score DESC LIMIT 100`,
+      { query }
+    );
+
+    return result.records.map((record) => ({
+      title: record.get('title'),
+      url: record.get('url')
+    }));
+  } finally {
+    await driver.close();
+  }
+}
+
+export const getStartingNodes = (query: string) => getEntries(query, true);
+export const getEndingNodes = (query: string) => getEntries(query, false);
 
 export async function getRandomStartingNode(): Promise<string> {
   const driver = neo4j.driver(URI, neo4j.auth.basic(USER, PASSWORD));
