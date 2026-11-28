@@ -1,10 +1,16 @@
 const Database = require("better-sqlite3");
 const got = require("got");
 
-const db = new Database("entries_test.db");
-// const db = new Database(
-//   "\\\\100.122.228.36\\sharing\\jx-funny-sideproject\\entries_test.db"
-// );
+const { parseArgs } = require("node:util");
+
+const { values } = parseArgs({
+  options: {
+    db: { type: "string", default: "entries_test.db" },
+    page: { type: "string", default: "Nul" },
+  },
+});
+
+const db = new Database(values.db);
 
 // Create the table if it doesn't exist
 db.exec(`CREATE TABLE IF NOT EXISTS entries (
@@ -20,7 +26,7 @@ db.pragma(`journal_mode = WAL;`);
 // const url = `http://127.0.0.1:8787/`;
 const url = `http://localhost:3001/`;
 
-const startEntry = "Nul";
+const startEntry = encodeURIComponent(values.page);
 
 (async () => {
   const response = await got(`${url}?page=${startEntry}`, { responseType: 'json' });

@@ -1,21 +1,13 @@
-# node-server
+# Node article link API
 
-To install dependencies:
+Run `npm ci` and `npm start` from this directory. The server listens on port
+3001, the default for the Node crawler. Run `npm run dev` for watch mode.
 
-```bash
-npm install
+```sh
+curl 'http://localhost:3001/?page=Rust_(programming_language)'
+curl 'http://localhost:3001/title?page=Rust_(programming_language)'
 ```
 
-To run in development mode (with auto-restart):
-
-```bash
-npm run dev
-```
-
-To run in production mode:
-
-```bash
-npm start
-```
-
-This project is a Node.js version of the bun-server, providing the same Wikipedia API functionality using Node.js HTTP server instead of Bun's server. The server is written in JavaScript and can be run directly without compilation.
+Both endpoints return the resolved title and redirects. The root endpoint
+also returns outgoing links. See the [API overview](../README.md) for link
+filtering differences.

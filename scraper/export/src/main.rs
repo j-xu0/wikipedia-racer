@@ -48,7 +48,7 @@ impl CsvExporter {
         }
     }
 
-    fn row_to_tuple(row: &Row<'_>) -> rusqlite::Result<(String, String, String)> {
+    fn row_to_tuple(row: &Row<'_>) -> rusqlite::Result<(String, String, Option<String>)> {
         Ok((row.get(0)?, row.get(1)?, row.get(2)?))
     }
 
@@ -83,15 +83,11 @@ impl CsvExporter {
             Self::escape_csv(&url, &mut nodes_buffer); nodes_buffer.push(',');
             Self::escape_csv(&title, &mut nodes_buffer); nodes_buffer.push('\n');
 
-            // Relationships (only if outlinks non-empty)
-            if !outlinks.is_empty() && outlinks != "[]" {
-                let out_vec = self.parse_outlinks_fast(&outlinks);
-                if !out_vec.is_empty() {
-                    for target in out_vec {
-                        Self::escape_csv(&url, &mut rels_buffer); rels_buffer.push(',');
-                        Self::escape_csv(&target, &mut rels_buffer); rels_buffer.push(',');
-                        rels_buffer.push_str("LINKS_TO\n");
-                    }
+            if let Some(outlinks) = outlinks {
+                for target in self.parse_outlinks_fast(&outlinks) {
+                    Self::escape_csv(&url, &mut rels_buffer); rels_buffer.push(',');
+                    Self::escape_csv(&target, &mut rels_buffer); rels_buffer.push(',');
+                    rels_buffer.push_str("LINKS_TO\n");
                 }
             }
 
@@ -122,7 +118,7 @@ impl CsvExporter {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let db_path = Path::new("../node/entries.db");
+    let db_path = Path::new("../crawler/entries.db");
     let output_dir = Path::new("output"); // Change to desired output directory
 
     if !db_path.exists() {

@@ -1,6 +1,9 @@
-# Wiki Scraper Server
+# Node crawler and Discord runner
 
-A Discord bot-controlled server that runs `loopNodes.js` batches continuously until commanded to stop or run stats.
+The crawler runs batches with `loopNodes.js`. The optional Discord runner
+starts the next batch automatically and handles status and maintenance commands.
+
+For seeding a database and running a manual batch, see the [scraper guide](../README.md).
 
 ## Setup
 
@@ -44,7 +47,7 @@ The bot responds to the following slash commands:
 
 1. The server runs `loopNodes.js` in single-batch mode (`RUN_ONCE=true`)
 2. After each batch completes, it immediately starts the next batch
-3. When a `!stats` command is received, it queues a stats run
+3. When a `/stats` command is received, it queues a stats run
 4. The stats run executes after the current batch finishes
 5. The server continues with the next batch unless stopped
 
