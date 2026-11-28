@@ -1,5 +1,6 @@
 const Database = require("better-sqlite3");
 const got = require("got");
+const { ensureEntriesSchema } = require("./utils/entriesSchema.js");
 const http = require("http");
 const https = require("https");
 
@@ -45,14 +46,7 @@ db.pragma("journal_mode = WAL;");
 db.pragma("synchronous = NORMAL;");
 db.pragma("auto_vacuum = 1;");
 
-// Create the table if it doesn't exist
-db.exec(`CREATE TABLE IF NOT EXISTS entries (
-  url TEXT PRIMARY KEY,
-  title TEXT DEFAULT NULL,
-  outlinks TEXT DEFAULT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_entries_outlinks ON entries (outlinks);
-`);
+ensureEntriesSchema(db);
 
 // const url = `https://wiki-map-api.jasonx.workers.dev/`;
 // const url = `http://127.0.0.1:8787/`;
@@ -85,7 +79,7 @@ async function processEntry(entryValue) {
     });
     const fEnd = performance.now();
     const data = response.body;
-    return { entry: entryValue, data, fStart, fEnd };
+    return { entry: entryValue, data, fetchedAt: new Date().toISOString(), fStart, fEnd };
   } catch (error) {
     if (error.response && error.response.statusCode === 404) {
       console.warn(`Entry ${entryValue} not found (404).`);
@@ -470,7 +464,7 @@ process.on("SIGTERM", () => {
     let dbInsertTime = 0;
     if (validResults.length > 0) {
       console.log(`Writing ${validResults.length} valid results to database...`);
-      const writeResult = batchWriteToDb(validResults.map(({ entry, data }) => ({ entry, data })));
+      const writeResult = batchWriteToDb(validResults);
       // Destructure new rows inserted, failed outlink insert count, and timing info
       newRowsInserted = writeResult.newRowsInserted;
       failedOutlinkInserts = writeResult.failedOutlinkInserts;
@@ -595,7 +589,7 @@ process.on("SIGTERM", () => {
 
 
 function batchWriteToDb(results) {
-  const updateStmt = db.prepare("UPDATE entries SET outlinks = ?, title = ? WHERE url = ?");
+  const updateStmt = db.prepare("UPDATE entries SET outlinks = ?, title = ?, revision_id = ?, last_fetched_at = ? WHERE url = ?");
   const insertStmt = db.prepare("INSERT OR IGNORE INTO entries (url) VALUES (?)");
   
   // Split updates into smaller batches and skip unchanged rows
@@ -606,7 +600,7 @@ function batchWriteToDb(results) {
     const updateTransaction = db.transaction((batchResults) => {
       for (const result of batchResults) {
         const newOutlinks = JSON.stringify(result.data.outlinks);
-        updateStmt.run(newOutlinks, result.data.title, result.entry);
+        updateStmt.run(newOutlinks, result.data.title, result.data.revision_id ?? null, result.fetchedAt ?? null, result.entry);
       }
     });
     updateTransaction(batch);

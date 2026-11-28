@@ -56,7 +56,7 @@ async function handleRootEndpoint(req, res, url) {
 	let resJson;
 	try {
 		const response = await fetch(
-			`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text&redirects=1&formatversion=2`,
+			`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text%7Crevid&redirects=1&formatversion=2`,
 			{ method: 'GET' }
 		);
 		resJson = await response.json();
@@ -99,6 +99,7 @@ async function handleRootEndpoint(req, res, url) {
 		title: resJson.parse.title,
 		redirects: resJson.parse.redirects || [],
 		outlinks: Array.from(linksSet),
+		revision_id: resJson.parse.revid ?? null,
 	}));
 }
 
