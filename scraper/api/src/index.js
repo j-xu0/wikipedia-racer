@@ -20,7 +20,7 @@ export default {
 			status: 400,
 			headers: { 'Content-Type': 'application/json' },
 		});
-		const resJson = await fetch(`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text&redirects=1&formatversion=2`, { method: 'GET' })
+		const resJson = await fetch(`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text%7Crevid&redirects=1&formatversion=2`, { method: 'GET' })
 			.then(response => response.json())
 			.catch(error => {
 				console.error('Error fetching data:', error);
@@ -50,7 +50,7 @@ export default {
 		parser.write(htmlContent);
 		parser.end();
 		
-		return new Response(JSON.stringify({ count: linksSet.size, title: resJson.parse.title, outlinks: Array.from(linksSet) }), {
+		return new Response(JSON.stringify({ count: linksSet.size, title: resJson.parse.title, revision_id: resJson.parse.revid ?? null, outlinks: Array.from(linksSet) }), {
 			status: 200,
 			headers: { 'Content-Type': 'application/json' },
 		});

@@ -31,6 +31,7 @@ struct WikiResponse {
     title: String,
     redirects: Vec<WikiRedirect>,
     outlinks: Vec<String>,
+    revision_id: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,6 +55,7 @@ struct WikiApiResponse {
 struct WikiParseData {
     title: String,
     text: String,
+    revid: Option<u64>,
     redirects: Option<Vec<WikiRedirect>>,
 }
 
@@ -81,7 +83,7 @@ async fn get_links(
 
     // Fetch Wikipedia page data for links extraction
     let url = format!(
-        "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
+        "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text%7Crevid&redirects=1&formatversion=2",
         urlencoding::encode(&params.page)
     );
     
@@ -199,6 +201,7 @@ async fn get_links(
         title: wiki_response.parse.title,
         redirects: wiki_response.parse.redirects.unwrap_or_default(),
         outlinks: links_set.into_iter().collect(),
+        revision_id: wiki_response.parse.revid,
     }))
 }
 
