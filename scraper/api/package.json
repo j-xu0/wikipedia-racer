@@ -1,0 +1,20 @@
+{
+	"name": "wiki-map-api",
+	"version": "0.0.0",
+	"devDependencies": {
+		"@cloudflare/vitest-pool-workers": "^0.8.19",
+		"vitest": "~3.0.7",
+		"wrangler": "^4.19.0"
+	},
+	"private": true,
+	"scripts": {
+		"deploy": "wrangler deploy",
+		"dev": "wrangler dev",
+		"start": "wrangler dev",
+		"test": "vitest"
+	},
+	"dependencies": {
+		"cheerio": "^1.0.0",
+		"htmlparser2": "^10.0.0"
+	}
+}
