@@ -2,7 +2,7 @@
 	"name": "wiki-map-api",
 	"version": "0.0.0",
 	"devDependencies": {
-		"@cloudflare/vitest-pool-workers": "^0.8.19",
+		"@cloudflare/vitest-pool-workers": "^0.8.71",
 		"vitest": "~3.0.7",
 		"wrangler": "^4.19.0"
 	},
