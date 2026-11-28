@@ -1,5 +1,5 @@
 const Database = require("better-sqlite3");
-const got = require("got");
+const { createArticleApi } = require("./utils/articleApi.js");
 const { ensureEntriesSchema } = require("./utils/entriesSchema.js");
 
 const { parseArgs } = require("node:util");
@@ -17,13 +17,12 @@ ensureEntriesSchema(db);
 
 db.pragma(`journal_mode = WAL;`);
 
-// const url = `http://127.0.0.1:8787/`;
-const url = `http://localhost:3001/`;
+const fetchArticle = createArticleApi();
 
 const startEntry = encodeURIComponent(values.page);
 
 (async () => {
-  const response = await got(`${url}?page=${startEntry}`, { responseType: 'json' });
+  const response = await fetchArticle(startEntry);
   const currEntry = response.body;
   // console.timeEnd(`fetching ${entry}`);
   // console.time(`processing ${entry}`);

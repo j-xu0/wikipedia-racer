@@ -1,5 +1,5 @@
 const Database = require("better-sqlite3");
-const got = require("got");
+const { createArticleApi } = require("./utils/articleApi.js");
 const { ensureEntriesSchema } = require("./utils/entriesSchema.js");
 const http = require("http");
 const https = require("https");
@@ -48,12 +48,9 @@ db.pragma("auto_vacuum = 1;");
 
 ensureEntriesSchema(db);
 
-// const url = `https://wiki-map-api.jasonx.workers.dev/`;
-// const url = `http://127.0.0.1:8787/`;
+const fetchArticle = createArticleApi();
 
-const url = `http://localhost:3001/`;
-
-const CONCURRENCY_LEVEL = 100; // Number of concurrent fetches per chunk
+const CONCURRENCY_LEVEL = 5; // Number of concurrent fetches per chunk
 const DB_BATCH_SIZE = 1000; // Total entries to fetch before writing to DB
 
 const runOnce = process.env.RUN_ONCE === 'true' || true; // Set to true to run the loop once, false to run indefinitely
@@ -62,8 +59,7 @@ const runOnce = process.env.RUN_ONCE === 'true' || true; // Set to true to run t
 async function processEntry(entryValue) {
   try {
     const fStart = performance.now();
-    const response = await got(`${url}?page=${entryValue}`, { 
-      responseType: 'json',
+    const response = await fetchArticle(entryValue, {
       timeout: {
         request: 60 * 1000
       },
