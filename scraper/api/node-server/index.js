@@ -44,6 +44,15 @@ const server = createServer(async (req, res) => {
 	}
 });
 
+function sendRateLimit(response, res) {
+	void response.body?.cancel().catch(() => {});
+	const headers = { 'Content-Type': 'application/json' };
+	const retryAfter = response.headers.get('Retry-After');
+	if (retryAfter !== null) headers['Retry-After'] = retryAfter;
+	res.writeHead(429, headers);
+	res.end(JSON.stringify({ error: 'Wikipedia rate limit exceeded' }));
+}
+
 async function handleRootEndpoint(req, res, url) {
 	const t1 = performance.now();
 	const page = url.searchParams.get('page');
@@ -59,6 +68,7 @@ async function handleRootEndpoint(req, res, url) {
 			`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text%7Crevid&redirects=1&formatversion=2`,
 			{ method: 'GET' }
 		);
+		if (response.status === 429) return sendRateLimit(response, res);
 		resJson = await response.json();
 	} catch {
 		res.writeHead(502, { 'Content-Type': 'application/json' });
@@ -117,6 +127,7 @@ async function handleTitleEndpoint(req, res, url) {
 			`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text&redirects=1&formatversion=2`,
 			{ method: 'GET' }
 		);
+		if (response.status === 429) return sendRateLimit(response, res);
 		resJson = await response.json();
 	} catch {
 		res.writeHead(502, { 'Content-Type': 'application/json' });

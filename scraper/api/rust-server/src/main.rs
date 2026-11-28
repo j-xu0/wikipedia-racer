@@ -1,7 +1,7 @@
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
-    response::Json,
+    http::{header::RETRY_AFTER, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Json, Response},
     routing::get,
     Router,
 };
@@ -16,9 +16,38 @@ use tokio::sync::Semaphore;
 #[derive(Clone)]
 struct AppState {
     client: reqwest::Client,
+    wiki_api_url: String,
     link_selector: Selector,
     // Semaphore to limit concurrent HTTP requests to prevent file descriptor exhaustion
     request_semaphore: Arc<Semaphore>,
+}
+
+struct ApiError(StatusCode, HeaderMap, String);
+
+impl From<(StatusCode, String)> for ApiError {
+    fn from((status, message): (StatusCode, String)) -> Self {
+        Self(status, HeaderMap::new(), message)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, self.1, self.2).into_response()
+    }
+}
+
+fn rate_limit_error(response: &reqwest::Response) -> ApiError {
+    let mut headers = HeaderMap::new();
+    if let Some(value) = response.headers().get(reqwest::header::RETRY_AFTER) {
+        if let Ok(value) = HeaderValue::from_bytes(value.as_bytes()) {
+            headers.insert(RETRY_AFTER, value);
+        }
+    }
+    ApiError(
+        StatusCode::TOO_MANY_REQUESTS,
+        headers,
+        "Wikipedia rate limit exceeded".into(),
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,16 +103,17 @@ struct WikiErrorDetails {
 async fn get_links(
     State(state): State<AppState>,
     Query(params): Query<PageQuery>,
-) -> Result<Json<WikiResponse>, (StatusCode, String)> {
+) -> Result<Json<WikiResponse>, ApiError> {
     let total_start = Instant::now();
     
     if params.page.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
+        return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()).into());
     }
 
     // Fetch Wikipedia page data for links extraction
     let url = format!(
-        "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text%7Crevid&redirects=1&formatversion=2",
+        "{}?format=json&action=parse&page={}&prop=text%7Crevid&redirects=1&formatversion=2",
+        state.wiki_api_url,
         urlencoding::encode(&params.page)
     );
     
@@ -119,10 +149,13 @@ async fn get_links(
         let status = response.status();
         let status_code = status.as_u16();
         eprintln!("[get_links] Wikipedia API returned {} for page '{}'. Headers: {:?}", status, params.page, response.headers());
-        if status_code == 403 {
-            return Err((StatusCode::FORBIDDEN, "Wikipedia access forbidden - likely rate limiting or missing User-Agent".to_string()));
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(rate_limit_error(&response));
         }
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error {}: Check rate limits", status_code)));
+        if status_code == 403 {
+            return Err((StatusCode::FORBIDDEN, "Wikipedia access forbidden - likely rate limiting or missing User-Agent".to_string()).into());
+        }
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error {}: Check rate limits", status_code)).into());
     }
 
     let response_text = response
@@ -137,9 +170,9 @@ async fn get_links(
     if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
         eprintln!("[get_links] Wikipedia API error for page '{}': {} - {}", params.page, error_response.error.code, error_response.error.info);
         if error_response.error.code == "missingtitle" {
-            return Err((StatusCode::NOT_FOUND, response_text));
+            return Err((StatusCode::NOT_FOUND, response_text).into());
         }
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, response_text));
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, response_text).into());
     }
 
     // Parse as successful response
@@ -208,14 +241,15 @@ async fn get_links(
 async fn get_title(
     State(state): State<AppState>,
     Query(params): Query<PageQuery>,
-) -> Result<Json<TitleResponse>, (StatusCode, String)> {
+) -> Result<Json<TitleResponse>, ApiError> {
     if params.page.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()));
+        return Err((StatusCode::BAD_REQUEST, "Page parameter is required".to_string()).into());
     }
 
     // Fetch Wikipedia page data for title extraction
     let url = format!(
-        "https://en.wikipedia.org/w/api.php?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
+        "{}?format=json&action=parse&page={}&prop=text&redirects=1&formatversion=2",
+        state.wiki_api_url,
         urlencoding::encode(&params.page)
     );
     
@@ -251,10 +285,13 @@ async fn get_title(
         let status = response.status();
         let status_code = status.as_u16();
         eprintln!("[get_title] Wikipedia API returned {} for page '{}'. Headers: {:?}", status, params.page, response.headers());
-        if status_code == 403 {
-            return Err((StatusCode::FORBIDDEN, "Wikipedia access forbidden - likely rate limiting or missing User-Agent".to_string()));
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(rate_limit_error(&response));
         }
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error {}: Check rate limits", status_code)));
+        if status_code == 403 {
+            return Err((StatusCode::FORBIDDEN, "Wikipedia access forbidden - likely rate limiting or missing User-Agent".to_string()).into());
+        }
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Wikipedia API error {}: Check rate limits", status_code)).into());
     }
 
     let response_text = response
@@ -269,9 +306,9 @@ async fn get_title(
     if let Ok(error_response) = serde_json::from_str::<WikiError>(&response_text) {
         eprintln!("[get_title] Wikipedia API error for page '{}': {} - {}", params.page, error_response.error.code, error_response.error.info);
         if error_response.error.code == "missingtitle" {
-            return Err((StatusCode::NOT_FOUND, response_text));
+            return Err((StatusCode::NOT_FOUND, response_text).into());
         }
-        return Err((StatusCode::INTERNAL_SERVER_ERROR, response_text));
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, response_text).into());
     }
 
     // Parse as successful response
@@ -316,6 +353,7 @@ async fn main() {
 
     let state = AppState {
         client,
+        wiki_api_url: "https://en.wikipedia.org/w/api.php".into(),
         link_selector,
         request_semaphore,
     };
@@ -337,4 +375,50 @@ async fn main() {
     axum::serve(listener, app)
         .await
         .unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn forwards_wikipedia_rate_limits_on_both_routes() {
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let wiki_api_url = format!("http://{}/", upstream.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mock = Router::new().route("/", get(|Query(query): Query<PageQuery>| async move {
+                let mut headers = HeaderMap::new();
+                if query.page == "Limited" {
+                    headers.insert(RETRY_AFTER, "1".parse().unwrap());
+                }
+                (StatusCode::TOO_MANY_REQUESTS, headers, "plain text")
+            }));
+            axum::serve(upstream, mock).await.unwrap();
+        });
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api_url = format!("http://{}", listener.local_addr().unwrap());
+        let state = AppState {
+            client: reqwest::Client::new(),
+            wiki_api_url,
+            link_selector: Selector::parse("a[href]").unwrap(),
+            request_semaphore: Arc::new(Semaphore::new(5)),
+        };
+        tokio::spawn(async move {
+            let api = Router::new()
+                .route("/", get(get_links))
+                .route("/title", get(get_title))
+                .with_state(state);
+            axum::serve(listener, api).await.unwrap();
+        });
+
+        for route in ["/", "/title"] {
+            for (page, retry_after) in [("Limited", Some("1")), ("NoHeader", None)] {
+                let response = reqwest::get(format!("{api_url}{route}?page={page}")).await.unwrap();
+                assert_eq!(response.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+                let header = response.headers().get(reqwest::header::RETRY_AFTER);
+                assert_eq!(header.map(|value| value.to_str().unwrap()), retry_after);
+            }
+        }
+    }
 }

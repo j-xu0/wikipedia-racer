@@ -20,12 +20,21 @@ export default {
 			status: 400,
 			headers: { 'Content-Type': 'application/json' },
 		});
-		const resJson = await fetch(`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text%7Crevid&redirects=1&formatversion=2`, { method: 'GET' })
-			.then(response => response.json())
-			.catch(error => {
-				console.error('Error fetching data:', error);
-				return { error: 'Failed to fetch data' };
-			});
+		let resJson;
+		try {
+			const response = await fetch(`https://en.wikipedia.org/w/api.php?format=json&action=parse&page=${encodeURIComponent(page)}&prop=text%7Crevid&redirects=1&formatversion=2`, { method: 'GET' });
+			if (response.status === 429) {
+				void response.body?.cancel().catch(() => {});
+				const headers = { 'Content-Type': 'application/json' };
+				const retryAfter = response.headers.get('Retry-After');
+				if (retryAfter !== null) headers['Retry-After'] = retryAfter;
+				return new Response(JSON.stringify({ error: 'Wikipedia rate limit exceeded' }), { status: 429, headers });
+			}
+			resJson = await response.json();
+		} catch (error) {
+			console.error('Error fetching data:', error);
+			resJson = { error: 'Failed to fetch data' };
+		}
 		if (resJson.error) {
 			return new Response(JSON.stringify(resJson), {
 				status: 500,
