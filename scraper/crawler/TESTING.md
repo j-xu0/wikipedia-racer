@@ -1,4 +1,4 @@
-# Testing the Wiki Scraper Server
+# Testing the crawler and Discord runner
 
 ## Prerequisites
 
@@ -17,10 +17,10 @@
 
 ```bash
 # Test a single batch
-npm run loop
+npm run loop -- --db entries.db
 
 # Test stats logging
-npm run stats
+npm run stats -- --db entries.db
 
 # Test using CLI
 npm run cli batch
@@ -81,5 +81,5 @@ If the server doesn't start:
 
 If batches don't run:
 - Check that `entries.db` exists and has data
-- Verify the API endpoint (localhost:300(0/1)) is accessible
+- Verify the API endpoint (localhost:3001) is accessible
 - Check console output for error messages

@@ -17,3 +17,7 @@ coverage/
 bun.lock
 # VSCode
 .vscode/
+
+# Generated graph exports
+/nodes.csv
+/relationships.csv

@@ -12,14 +12,16 @@ program
 program
   .command('batch')
   .description('Run a single batch of loopNodes.js')
-  .action(() => {
+  .option('--db <path>', 'SQLite database path', 'entries.db')
+  .action(({ db }) => {
     const loopNodesPath = path.join(__dirname, 'loopNodes.js');
-    const process = spawn('node', [loopNodesPath], {
+    const child = spawn('node', [loopNodesPath, '--db', db], {
       stdio: 'inherit',
       env: { ...process.env, RUN_ONCE: 'true' }
     });
 
-    process.on('close', (code) => {
+    child.on('close', (code) => {
+      process.exitCode = code ?? 1;
       console.log(`Batch completed with exit code ${code}`);
     });
   });
@@ -27,13 +29,15 @@ program
 program
   .command('stats')
   .description('Run logDbStats.js')
-  .action(() => {
+  .option('--db <path>', 'SQLite database path', 'entries.db')
+  .action(({ db }) => {
     const logStatsPath = path.join(__dirname, 'logDbStats.js');
-    const process = spawn('node', [logStatsPath], {
+    const child = spawn('node', [logStatsPath, '--db', db], {
       stdio: 'inherit'
     });
 
-    process.on('close', (code) => {
+    child.on('close', (code) => {
+      process.exitCode = code ?? 1;
       console.log(`Stats completed with exit code ${code}`);
     });
   });

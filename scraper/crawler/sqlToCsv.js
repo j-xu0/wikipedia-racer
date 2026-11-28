@@ -106,6 +106,10 @@ async function exportToCSV() {
     batchIndex++;
   }
 
+  if (nodesBuffer) {
+    fs.appendFileSync(filePath, nodesBuffer, 'utf8');
+  }
+
   console.log(`CSV file created at ${filePath}`);
 
   // Force garbage collection if available
@@ -172,6 +176,10 @@ async function exportToCSV() {
     }
     
     batchIndex++;
+  }
+
+  if (relationshipsBuffer) {
+    fs.appendFileSync(relationshipsFilePath, relationshipsBuffer, 'utf8');
   }
 
   console.log(`Relationships CSV file created at ${relationshipsFilePath}`);
