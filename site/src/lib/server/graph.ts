@@ -1,20 +1,26 @@
 import { env } from '$env/dynamic/private';
-import * as neo4j from '$lib/neo4j';
-import { DuckDBGraph } from './duckdb';
+import { CsrGraph } from './csr';
 
-const duckdb = env.WIKI_DUCKDB_DATA_DIR
-	? new DuckDBGraph(env.WIKI_DUCKDB_DATA_DIR, env.WIKI_DUCKDB_MEMORY_LIMIT)
-	: undefined;
+let graph: Promise<CsrGraph> | undefined;
 
-export const getPath = (start: string, end: string) =>
-	duckdb ? duckdb.getPath(start, end) : neo4j.getPath(start, end);
+function getGraph() {
+	if (!env.WIKI_CSR_DATA_DIR) {
+		throw new Error('Set WIKI_CSR_DATA_DIR to the directory containing the CSR export');
+	}
 
-export const nodeExists = (title: string, isStart: boolean) =>
-	duckdb ? duckdb.nodeExists(title, isStart) : neo4j.nodeExists(title, isStart);
+	graph ??= CsrGraph.load(env.WIKI_CSR_DATA_DIR).catch((error) => {
+		graph = undefined;
+		throw error;
+	});
+	return graph;
+}
 
-export const getRandomTitle = (isStart: boolean) =>
-	duckdb
-		? duckdb.randomTitle(isStart)
-		: isStart
-			? neo4j.getRandomStartingNode()
-			: neo4j.getRandomEndingNode();
+export const getPath = async (start: string, end: string) => (await getGraph()).getPath(start, end);
+
+export const nodeExists = async (title: string, isStart: boolean) =>
+	(await getGraph()).nodeExists(title, isStart);
+
+export const getRandomTitle = async (isStart: boolean) => (await getGraph()).randomTitle(isStart);
+
+export const getEntries = async (query: string, isStart: boolean) =>
+	(await getGraph()).getEntries(query, isStart);
