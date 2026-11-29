@@ -2,9 +2,7 @@
 
 | Project | Role |
 | --- | --- |
-| [Site](site/README.md) | SvelteKit app that finds paths between Wikipedia articles using Neo4j or a local DuckDB dataset. |
+| [Site](site/README.md) | SvelteKit app that finds paths between Wikipedia articles using a local CSR export. |
 | [Scraper](scraper/README.md) | Node.js crawler, article link APIs, and SQLite-to-CSV export tools. |
 
-To run the site with an existing graph, follow the site README for DuckDB or set
-`NEO4J_URI`, `NEO4J_USER`, and `NEO4J_PASSWORD` for Neo4j. To refresh a Neo4j
-graph, run the API and scraper, then export and import the crawler's data.
+To run the site with a CSR graph export, set `WIKI_CSR_DATA_DIR` as described in the [site README](site/README.md).

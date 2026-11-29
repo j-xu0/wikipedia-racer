@@ -14,7 +14,7 @@
 		"lint": "prettier --check ."
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-auto": "^6.0.0",
+		"@sveltejs/adapter-node": "5.2.12",
 		"@sveltejs/kit": "^2.22.0",
 		"@sveltejs/vite-plugin-svelte": "^6.0.0",
 		"@tailwindcss/vite": "^4.0.0",
@@ -27,9 +27,7 @@
 		"vite": "^7.0.4"
 	},
 	"dependencies": {
-		"@duckdb/node-api": "^2.0.1-r.1",
 		"@types/node": "^24.3.0",
-		"cheerio": "^1.2.0",
-		"neo4j-driver": "^5.28.1"
+		"cheerio": "^1.2.0"
 	}
 }

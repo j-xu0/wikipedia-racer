@@ -13,4 +13,4 @@ The exporter opens SQLite read-only, scans it once, and writes buffered
   CSVs in that directory.
 
 For Neo4j import, use the CSVs together and ensure relationship endpoints
-exist. For DuckDB, see the [site's input format](../../site/README.md).
+exist.

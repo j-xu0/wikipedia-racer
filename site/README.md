@@ -1,6 +1,6 @@
 # SvelteKit App
 
-This is a SvelteKit application with Tailwind CSS.
+This SvelteKit application finds directed paths through Wikipedia using a local CSR export. Run it on Node.js 24 or Bun 1.4 with local disk access.
 
 ## Getting Started
 
@@ -8,6 +8,12 @@ Install dependencies:
 
 ```bash
 npm install
+```
+
+Set the graph directory before starting the development server. You can also set the variable in `site/.env.local`.
+
+```bash
+export WIKI_CSR_DATA_DIR=/path/to/csr-export
 ```
 
 Start the development server:
@@ -24,7 +30,9 @@ To create a production version of your app:
 npm run build
 ```
 
-You can preview the production build with `npm run preview`.
+You can preview the production build with `npm run preview`. To run the
+standalone server, set `WIKI_CSR_DATA_DIR` in the process environment and run
+`node build`.
 
 ## Scripts
 
@@ -35,19 +43,22 @@ You can preview the production build with `npm run preview`.
 - `npm run format` - Format code with Prettier
 - `npm run lint` - Check code formatting
 
-## DuckDB graph data
+## CSR graph data
 
-Set `WIKI_DUCKDB_DATA_DIR` to a directory on the server containing these files:
+Point `WIKI_CSR_DATA_DIR` at the directory produced by the graph exporter.
+Keep these files together:
 
-- `nodes.csv` with the `url:ID,title` header.
-- `relationships_by_start.parquet` sorted by `:START_ID`.
-- `relationships_by_end.parquet` sorted by `:END_ID`.
+- `metadata.json`
+- `out_offsets.npy` and `out_neighbors.npy` for outgoing edges
+- `in_offsets.npy` and `in_neighbors.npy` for incoming edges
+- `nodes.sqlite` for article titles and URL keys
 
-Both Parquets must contain the same directed edges, with `:START_ID` and
-`:END_ID` stored as string URL keys. With this directory configured, the
-solve, verify, and random endpoints use DuckDB. Otherwise they use Neo4j.
-The DuckDB route requires a Node-compatible server with local disk access.
+The site opens the SQLite index read-only and loads the arrays once per server
+process on the first graph request. Allow about 700 MiB for the arrays with the
+November 28 export, plus memory for the server and search frontiers. Each
+process runs one solve at a time. Restart the server when switching exports.
 
-DuckDB defaults to a 1 GB database memory limit. Set
-`WIKI_DUCKDB_MEMORY_LIMIT` to change it. The process also uses memory for
-the search frontiers. Each server process runs one solve at a time.
+The solve, verify, random, and entries endpoints use the local graph. The
+legacy entries endpoint returns up to 100 title-prefix matches with links in
+the requested direction. The search endpoint used by the article picker
+queries Wikipedia.
