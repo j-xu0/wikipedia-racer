@@ -1,5 +1,5 @@
 @echo off
-echo Building Rust SQL to CSV converter...
+echo Building Rust SQLite to CSR converter...
 cargo build --release
 
 if %ERRORLEVEL% EQU 0 (

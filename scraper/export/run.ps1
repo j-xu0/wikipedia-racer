@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 
-Write-Host "Building Rust SQL to CSV converter..." -ForegroundColor Green
+Write-Host "Building Rust SQLite to CSR converter..." -ForegroundColor Green
 cargo build --release
 
 if ($LASTEXITCODE -eq 0) {
