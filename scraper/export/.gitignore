@@ -6,7 +6,8 @@ Cargo.lock
 .vscode/
 .idea/
 
-# Generated CSV files
+# Generated exports
+/wiki_csr/
 *.csv
 
 # Backup files

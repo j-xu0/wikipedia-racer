@@ -1,12 +1,13 @@
 [package]
-name = "sql-to-csv"
+name = "sqlite-to-csr"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 rusqlite = { version = "0.31", features = ["bundled"] }
 serde_json = "1.0"
-tokio = { version = "1.0", features = ["full"] }
+memmap2 = "0.9"
+tempfile = "3"
 anyhow = "1.0"
 
 [profile.release]
