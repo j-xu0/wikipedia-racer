@@ -99,6 +99,7 @@ struct SpoolSummary {
     groups: usize,
     edge_count: u64,
     titles: Vec<String>,
+    title_errors: HashMap<usize, rusqlite::Error>,
     connected: Vec<bool>,
 }
 
@@ -116,13 +117,22 @@ fn spool_links(
     // Assign provisional metadata IDs first, so parsing workers can resolve the
     // common case through an immutable map without locks or per-edge allocation.
     let mut titles = Vec::new();
+    let mut title_errors = HashMap::new();
     let mut metadata = db.prepare(
         "SELECT url,title FROM entries WHERE url IS NOT NULL AND title IS NOT NULL ORDER BY rowid",
     )?;
     let mut rows = metadata.query([])?;
     while let Some(row) = rows.next()? {
         intern_url(urls, row.get_ref(0)?.as_str()?)?;
-        titles.push(row.get(1)?);
+        match row.get(1) {
+            Ok(title) => titles.push(title),
+            Err(error) => {
+                // Isolated metadata is never exported. Preserve its decoding
+                // error without making it fatal until connectivity is known.
+                title_errors.insert(titles.len(), error);
+                titles.push(String::new());
+            }
+        }
     }
     let mut connected = vec![false; urls.len()];
     let mut statement = db.prepare(
@@ -201,6 +211,7 @@ fn spool_links(
         groups,
         edge_count: edges,
         titles,
+        title_errors,
         connected,
     })
 }
@@ -219,6 +230,7 @@ fn export(db: &mut Connection, dir: &Path) -> Result<(usize, u64)> {
         groups,
         edge_count,
         titles,
+        title_errors,
         connected,
     } = spool_links(&snapshot, &mut spool, &mut urls)?;
     let provisional_count = urls.len();
@@ -239,7 +251,8 @@ fn export(db: &mut Connection, dir: &Path) -> Result<(usize, u64)> {
     // Both tasks write private, independent files. Always join the lookup
     // worker, including when writing adjacency fails, before staging is removed.
     let lookup_dir = dir.to_owned();
-    let lookup_worker = std::thread::spawn(move || write_lookup(&lookup_dir, ordered, titles));
+    let lookup_worker =
+        std::thread::spawn(move || write_lookup(&lookup_dir, ordered, titles, title_errors));
     let adjacency_result = (|| -> Result<()> {
         let mut out_offsets = Vec::with_capacity(node_count + 1);
         let mut in_counts = vec![0_u64; node_count];
@@ -287,7 +300,12 @@ fn export(db: &mut Connection, dir: &Path) -> Result<(usize, u64)> {
     Ok((node_count, edge_count))
 }
 
-fn write_lookup(dir: &Path, ordered: Vec<(String, u32)>, titles: Vec<String>) -> Result<()> {
+fn write_lookup(
+    dir: &Path,
+    ordered: Vec<(String, u32)>,
+    titles: Vec<String>,
+    mut title_errors: HashMap<usize, rusqlite::Error>,
+) -> Result<()> {
     let mut phase = Instant::now();
     let mut lookup = Connection::open(dir.join("nodes.sqlite"))?;
     let index = lookup.transaction()?;
@@ -301,6 +319,9 @@ fn write_lookup(dir: &Path, ordered: Vec<(String, u32)>, titles: Vec<String>) ->
         for (id, (url, temporary_id)) in ordered.into_iter().enumerate() {
             let id = i32::try_from(id)?;
             insert_node.execute(params![id, url])?;
+            if let Some(error) = title_errors.remove(&(temporary_id as usize)) {
+                return Err(error.into());
+            }
             if let Some(title) = titles.get(temporary_id as usize) {
                 insert_title.execute(params![title, id])?;
             }
@@ -415,6 +436,7 @@ mod tests {
                 params![url, title, links],
             )?;
         }
+        db.execute_batch("INSERT INTO entries VALUES ('invalid_isolated', X'FF', '[]')")?;
         let dir = tempfile::tempdir()?;
         assert_eq!(export(&mut db, dir.path())?, (4, 4));
         assert_eq!(array_u64(dir.path(), "out_offsets.npy"), [0, 3, 3, 4, 4]);
@@ -458,6 +480,9 @@ mod tests {
                 (3, "C".into(), 2)
             ]
         );
+        db.execute_batch("UPDATE entries SET title = X'FF' WHERE url = 'B'")?;
+        let invalid_connected = tempfile::tempdir()?;
+        assert!(export(&mut db, invalid_connected.path()).is_err());
         Ok(())
     }
     #[test]
